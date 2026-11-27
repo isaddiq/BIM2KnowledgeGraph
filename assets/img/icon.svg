@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="BIM2KnowledgeGraph">
+  <rect x="1" y="1" width="126" height="126" rx="26" fill="#101c32" stroke="#3e5278" stroke-width="2"/>
+  <path d="M70 56L87 63L105 36M87 63L105 92" fill="none" stroke="#8b95fb" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M19 65L46 80L73 65V78L46 93L19 78Z" fill="#3d65cc"/>
+  <path d="M19 65L46 80V93L19 78Z" fill="#75a7ff"/>
+  <path d="M19 46L46 61L73 46V58L46 73L19 58Z" fill="#4779e2"/>
+  <path d="M19 46L46 61V73L19 58Z" fill="#8bb7ff"/>
+  <path d="M46 31L73 46L46 61L19 46Z" fill="#d7e8ff"/>
+  <circle cx="87" cy="63" r="7.5" fill="#b3b8ff"/>
+  <circle cx="105" cy="36" r="7.5" fill="#d9dcff"/>
+  <circle cx="105" cy="92" r="7.5" fill="#d9dcff"/>
+</svg>

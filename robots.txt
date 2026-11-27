@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://isaddiq.github.io/BIM2KnowledgeGraph/sitemap.xml

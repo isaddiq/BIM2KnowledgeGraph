@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BIM2KnowledgeGraph · IFC to semantic knowledge graphs in the browser</title>
+    <meta name="description" content="Free, open-source IFC knowledge graph studio: turn IFC2x3, IFC4 and IFC4x3 models into ontology-aligned knowledge graphs (ifcOWL, BOT, Brick), run network analytics, space syntax and model-health checks, and export RDF, Neo4j Cypher or GraphML. Nothing is uploaded." />
+    <meta name="keywords" content="IFC, knowledge graph, BIM, linked building data, ifcOWL, BOT, Brick, RDF, Turtle, Neo4j, GraphML, network analysis, space syntax, model checking, IFC2x3, IFC4, IFC4x3, digital twin" />
+    <meta name="author" content="Saddiq Ur Rehman" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b141c" media="(prefers-color-scheme: dark)" />
+    <link rel="canonical" href="https://isaddiq.github.io/BIM2KnowledgeGraph/" />
+    <meta property="og:site_name" content="BIM2KnowledgeGraph" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://isaddiq.github.io/BIM2KnowledgeGraph/" />
+    <meta property="og:title" content="BIM2KnowledgeGraph · From IFC model to knowledge graph" />
+    <meta property="og:description" content="Turn IFC models into ontology-aligned knowledge graphs, analyse them and export RDF, Cypher or GraphML, entirely in the browser." />
+    <meta property="og:image" content="https://isaddiq.github.io/BIM2KnowledgeGraph/assets/img/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" type="image/svg+xml" href="assets/img/icon.svg" />
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/img/icon-512.png" />
+    <link rel="apple-touch-icon" href="assets/img/icon-512.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "BIM2KnowledgeGraph",
+        "url": "https://isaddiq.github.io/BIM2KnowledgeGraph/",
+        "description": "Browser-based conversion of IFC building models into semantic knowledge graphs aligned to ifcOWL, BOT and Brick, with network analytics, model-health checks and RDF / Cypher / GraphML export.",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Any (modern web browser)",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "author": { "@type": "Person", "name": "Saddiq Ur Rehman", "url": "https://isaddiq.github.io/" }
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="assets/css/studio.css" />
+    <script>
+      // Apply the saved or system theme before first paint.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("bim2kg-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/force-graph@1.49.6/dist/force-graph.min.js" defer></script>
+    <script src="assets/js/studio/schema.js" defer></script>
+    <script src="assets/js/studio/step-parser.js" defer></script>
+    <script src="assets/js/studio/model.js" defer></script>
+    <script src="assets/js/studio/analytics.js" defer></script>
+    <script src="assets/js/studio/health.js" defer></script>
+    <script src="assets/js/studio/views.js" defer></script>
+    <script src="assets/js/studio/exporters.js" defer></script>
+    <script src="assets/js/studio/renderer.js" defer></script>
+    <script src="assets/js/studio/app.js" defer></script>
+    <script src="assets/js/start.js" defer></script>
+  </head>
+
+  <body class="kg on-start">
+    <!-- ── Top bar ─────────────────────────────────────────────────────── -->
+    <header class="kg-top">
+      <button class="icon-btn mobile-only" id="btnSide" title="Panels" aria-label="Toggle side panel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+      </button>
+      <button type="button" class="brand" id="brandBtn" title="Start page" aria-label="BIM2KnowledgeGraph start page">
+        <img class="brand-mark" src="assets/img/icon.svg" width="30" height="30" alt="" aria-hidden="true" />
+        <span class="brand-name"><span class="brand-full">BIM<span class="brand-two">2</span>KnowledgeGraph</span><span class="brand-short">BIM<span class="brand-two">2</span>KG</span></span>
+      </button>
+      <span class="brand-tag">IFC → semantic knowledge graph</span>
+      <div class="kg-spacer"></div>
+      <div class="file-chip" id="fileChip" hidden>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4" /></svg>
+        <span class="kg-file-name" id="fileName"></span>
+        <span class="pill" id="schemaPill"></span>
+        <span class="kg-file-meta" id="fileMeta"></span>
+      </div>
+      <div class="kg-top-actions">
+        <button class="btn primary" id="btnOpen" title="Open an IFC file">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+          <span class="lbl">Open IFC</span>
+        </button>
+        <div class="menu">
+          <button class="btn" id="btnExport" disabled title="Export the knowledge graph">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+            <span class="lbl">Export</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+          <div class="menu-pop" id="exportMenu" role="menu"></div>
+        </div>
+        <div class="topbar-tools">
+          <button class="icon-btn" id="btnVisitors" title="Visitor statistics" aria-label="Visitor statistics" aria-controls="vc-popover" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+          </button>
+          <button class="icon-btn" id="btnTheme" title="Toggle light / dark theme" aria-label="Toggle theme">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+          </button>
+          <a class="icon-btn" href="https://github.com/isaddiq/BIM2KnowledgeGraph" target="_blank" rel="noopener noreferrer" title="GitHub repository" aria-label="GitHub">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+          </a>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept=".ifc,.ifczip,.zip" hidden />
+    </header>
+
+    <!-- ── Workbench ───────────────────────────────────────────────────── -->
+    <div class="kg-main">
+      <aside class="kg-side" id="sidebar" aria-label="Graph controls">
+        <nav class="rail" id="rail" aria-label="Panels" role="tablist">
+          <button class="rail-tab" data-pane="lens" role="tab" aria-selected="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.2" /><circle cx="18" cy="7" r="2.2" /><circle cx="12" cy="17" r="2.2" /><path d="M8 7h8M7 8l4 7M17 9l-4 6" /></svg>
+            Lenses
+          </button>
+          <button class="rail-tab" data-pane="filter" role="tab" aria-selected="false" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>
+            Filters
+          </button>
+          <button class="rail-tab" data-pane="style" role="tab" aria-selected="false" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5" /><circle cx="17.5" cy="10.5" r="1.5" /><circle cx="8.5" cy="7.5" r="1.5" /><circle cx="6.5" cy="12.5" r="1.5" /><path d="M12 2a10 10 0 1 0 0 20c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a6 6 0 0 0 6-6c0-4.4-4.5-8.2-10-8.2z" /></svg>
+            Style
+          </button>
+        </nav>
+
+        <div class="side-body">
+          <!-- Lenses -->
+          <div data-pane-body="lens">
+            <div class="pane-title"><span>Lenses</span><span class="muted">one model, many views</span></div>
+            <section class="side-sec">
+              <div class="lens-list" id="lensList"></div>
+            </section>
+            <section class="side-sec needs-model" id="scopeSec" hidden>
+              <h3>Scope</h3>
+              <div class="field-row">
+                <div class="field">
+                  <label for="detailSel">Detail</label>
+                  <select id="detailSel">
+                    <option value="auto">Auto</option>
+                    <option value="instances">Instances</option>
+                    <option value="class-storey">Class × storey</option>
+                    <option value="class">Class</option>
+                    <option value="class-parent">Class × container</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="maxNodes">Max nodes</label>
+                  <input type="number" id="maxNodes" min="100" max="50000" step="500" value="3000" />
+                </div>
+              </div>
+              <div id="lensOptions"></div>
+            </section>
+            <p class="side-hint needs-model" hidden>Click a node to inspect it, right-click for neighbourhood and path tools, double-click to expand. <kbd>/</kbd> search · <kbd>F</kbd> fit · <kbd>Space</kbd> freeze.</p>
+          </div>
+
+          <!-- Filters -->
+          <div data-pane-body="filter" hidden>
+            <div class="pane-title"><span>Filters</span><button class="link-btn" id="btnResetFilters">Reset all</button></div>
+            <section class="side-sec needs-model" hidden>
+              <div class="field-label">Discipline</div>
+              <div class="chips" id="domainChips" style="margin-top: 6px"></div>
+              <div id="kindBox">
+                <div class="filter-head"><span class="field-label">Node kinds</span></div>
+                <div class="list-box" id="kindList"></div>
+              </div>
+              <div class="filter-head"><span class="field-label">Storeys</span><button class="link-btn" data-all="storey">All</button></div>
+              <div class="list-box" id="storeyList"></div>
+              <div class="filter-head"><span class="field-label">IFC classes</span><button class="link-btn" data-all="class">All</button></div>
+              <input type="search" id="classSearch" placeholder="Filter classes…" style="margin-top: 6px; height: 30px" />
+              <div class="list-box" id="classList"></div>
+              <div class="filter-head"><span class="field-label">Relationship categories</span><button class="link-btn" data-all="cat">All</button></div>
+              <div class="list-box" id="catList"></div>
+              <div class="filter-head" id="hiddenRow" hidden><span class="field-label" id="hiddenLabel"></span><button class="link-btn" id="btnUnhide">Show all</button></div>
+            </section>
+          </div>
+
+          <!-- Style -->
+          <div data-pane-body="style" hidden>
+            <div class="pane-title"><span>Style</span><span class="muted">layout, colour, labels</span></div>
+            <section class="side-sec needs-model" hidden>
+              <div class="field">
+                <label for="layoutSel">Layout</label>
+                <select id="layoutSel">
+                  <option value="force">Force-directed</option>
+                  <option value="radial">Radial tree</option>
+                  <option value="tree-td">Hierarchy (top-down)</option>
+                  <option value="tree-lr">Hierarchy (left-right)</option>
+                  <option value="storeys">Storey layers</option>
+                  <option value="clusters">Clusters (by colour group)</option>
+                  <option value="circular">Circular</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="colorSel">Colour by</label>
+                  <select id="colorSel">
+                    <option value="domain">Discipline</option>
+                    <option value="kind">Node kind</option>
+                    <option value="class">IFC class</option>
+                    <option value="storey">Storey</option>
+                    <option value="system">System</option>
+                    <option value="community">Community</option>
+                    <option value="health">Model health</option>
+                    <option value="degree">Degree</option>
+                    <option value="pagerank">PageRank</option>
+                    <option value="betweenness">Betweenness</option>
+                    <option value="closeness">Closeness</option>
+                    <option value="integration">Integration (space syntax)</option>
+                    <option value="property">Property…</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sizeSel">Size by</label>
+                  <select id="sizeSel">
+                    <option value="kind">Kind (uniform)</option>
+                    <option value="degree">Degree</option>
+                    <option value="pagerank">PageRank</option>
+                    <option value="betweenness">Betweenness</option>
+                    <option value="count">Member count</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field" id="colorPropField" hidden>
+                <label for="colorProp">Property</label>
+                <input type="text" id="colorProp" list="propKeys" placeholder="Pset_WallCommon.FireRating" />
+              </div>
+              <div class="field">
+                <label for="labelSel">Labels</label>
+                <select id="labelSel">
+                  <option value="auto">Auto (zoom-dependent)</option>
+                  <option value="all">All</option>
+                  <option value="selected">Selection only</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <div class="toggles">
+                <label class="check"><input type="checkbox" id="optArrows" checked /> Arrows</label>
+                <label class="check"><input type="checkbox" id="optParticles" checked /> Flow particles</label>
+                <label class="check"><input type="checkbox" id="optInferred" checked /> Inferred links</label>
+                <label class="check"><input type="checkbox" id="optEdgeColor" checked /> Colour edges</label>
+              </div>
+            </section>
+          </div>
+        </div>
+        <datalist id="propKeys"></datalist>
+      </aside>
+
+      <main class="kg-stage" id="stage">
+        <div id="graph"></div>
+
+        <div class="stage-top">
+          <div class="search" id="searchBox" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+            <input type="search" id="search" placeholder="Search name, GlobalId, class, tag, material…  ( / )" autocomplete="off" />
+            <div class="search-pop" id="searchResults"></div>
+          </div>
+          <div class="stage-stats" id="viewStats" hidden></div>
+        </div>
+        <div class="stage-notes" id="viewNotes"></div>
+
+        <div class="stage-tools" id="stageTools" hidden>
+          <button class="icon-btn" id="tFit" title="Fit to view (F)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+          <button class="icon-btn" id="tZoomIn" title="Zoom in"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg></button>
+          <button class="icon-btn" id="tZoomOut" title="Zoom out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14" /></svg></button>
+          <div class="div"></div>
+          <button class="icon-btn" id="tPause" title="Freeze / resume layout (Space)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14M16 5v14" /></svg></button>
+          <button class="icon-btn" id="tReheat" title="Re-run layout &amp; release pinned nodes"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" /></svg></button>
+          <button class="icon-btn" id="t3d" title="Toggle 3D view"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M12 22V12M21 7l-9 5-9-5" /></svg></button>
+          <div class="div"></div>
+          <button class="icon-btn" id="tPng" title="Save PNG"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M21 17l-5-5-8 7" /></svg></button>
+          <button class="icon-btn" id="tSvg" title="Save vector SVG (2D)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L20 4M8 4h12v12" /></svg></button>
+        </div>
+        <div class="legend" id="legend" hidden></div>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </main>
+
+      <aside class="kg-inspector" id="inspector" aria-label="Inspector">
+        <div id="inspectorBody"></div>
+      </aside>
+    </div>
+
+    <section class="kg-drawer collapsed" id="drawer">
+      <div class="drawer-handle" id="drawerHandle"></div>
+      <div class="drawer-tabs" id="drawerTabs"></div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </section>
+
+    <!-- ── Start page ──────────────────────────────────────────────────── -->
+    <div class="start" id="start">
+      <div class="start-inner">
+        <div class="start-resume">
+          <button type="button" class="btn" id="btnResume" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6" /></svg>
+            Back to <span id="resumeName"></span>
+          </button>
+        </div>
+
+        <div class="start-top">
+          <section class="start-hero">
+            <span class="start-kicker"><b>Open source</b>Runs entirely in your browser</span>
+            <h1>From IFC model to <em>knowledge graph.</em></h1>
+            <p>
+              BIM2KnowledgeGraph reads an IFC model, turns every objectified relationship into a typed edge aligned to ifcOWL, BOT and Brick, infers what the model only
+              implies (hosting, MEP flow, space adjacency and access), and gives you the lenses, network analytics and quality checks to study it. Every inferred
+              fact states the rule that produced it. Files never leave your machine.
+            </p>
+            <div class="start-actions">
+              <button type="button" class="btn primary lg" onclick="document.getElementById('fileInput').click()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+                Open an IFC file
+              </button>
+              <button type="button" class="btn lg" data-sample="tower">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M12 22V12M21 7l-9 5-9-5" /></svg>
+                Try the demo tower
+              </button>
+            </div>
+            <button type="button" class="dropzone" id="dropZone">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+              <span>Drop an <code>.ifc</code> or <code>.ifczip</code> file anywhere on this page</span>
+              <span class="muted">Streaming STEP parser, geometry is never materialised · a 90 MB model indexes in about a second</span>
+            </button>
+            <div class="formats" aria-label="Supported inputs"><span class="fmt">IFC2x3</span><span class="fmt">IFC4</span><span class="fmt">IFC4x3</span><span class="fmt">.ifc</span><span class="fmt">.ifczip</span></div>
+          </section>
+
+          <aside class="preview" aria-label="Example knowledge graph">
+            <div class="preview-bar"><span class="preview-dot"></span>Live preview<span class="mono">knowledge-graph · two-storey hub</span></div>
+            <div class="preview-graph" id="heroGraph">
+              <div class="preview-tip" id="hgTip"><b>Hover the graph</b><small>Spatial structure, systems and inferred MEP flow</small></div>
+            </div>
+            <div class="preview-legend">
+              <span><i style="background: var(--c-spatial)"></i>Spatial</span>
+              <span><i style="background: var(--c-struct)"></i>Structural</span>
+              <span><i style="background: var(--c-arch)"></i>Architectural</span>
+              <span><i style="background: var(--c-hvac)"></i>HVAC</span>
+              <span><i style="background: var(--c-plumb)"></i>Plumbing</span>
+              <span><i style="background: var(--c-elec)"></i>Electrical</span>
+            </div>
+          </aside>
+        </div>
+
+        <ol class="start-steps" aria-label="Workflow">
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg><div><b>1 · Index</b><p>Every STEP instance indexed by byte range; arguments decode on demand.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8 7l3 9M16 7l-3 9" /></svg><div><b>2 · Model</b><p>IfcRel* become typed edges; psets, units, materials and layers resolve.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /><circle cx="12" cy="12" r="3" /></svg><div><b>3 · Infer</b><p>Hosting, port-to-port flow, adjacency and door access, with provenance.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18" /><path d="M7 15l4-5 3 3 5-7" /></svg><div><b>4 · Analyse</b><p>Lenses, centralities, communities, space syntax and 20 health checks.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg><div><b>5 · Export</b><p>RDF Turtle, Neo4j Cypher, GraphML, JSON, CSV, SVG and PNG.</p></div></li>
+        </ol>
+
+        <section class="start-sec">
+          <h2>Sample models</h2>
+          <p>Open one to see every lens populated. Each sample is plain IFC; the office blocks model is an unmodified Revit 2021 IFC2x3 export.</p>
+          <div class="sample-grid">
+            <article class="sample-card">
+              <div class="sample-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M6 21V5l6-3 6 3v16M10 9h4M10 13h4M10 17h4" /></svg><h3>Seoul Exchange Tower</h3><span class="fmt">IFC4 · 3.5 MB</span></div>
+              <p>Multidisciplinary office tower: 104 spaces with space boundaries, 17 distribution systems and 7,352 connected ports, so MEP flow and space syntax have real data.</p>
+              <div class="sample-actions"><button class="btn sm primary" data-sample="tower">Open</button><a class="btn sm" href="?sample=tower&amp;lens=systems">MEP flow</a><a class="btn sm" href="?sample=tower&amp;lens=spaces">Space syntax</a></div>
+            </article>
+            <article class="sample-card">
+              <div class="sample-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.2" /><circle cx="18" cy="7" r="2.2" /><circle cx="12" cy="17" r="2.2" /><path d="M8 7h8M7 8l4 7M17 9l-4 6" /></svg><h3>Riverside Community Hub</h3><span class="fmt">IFC4 · 140 kB</span></div>
+              <p>Compact semantic model with types, materials, Uniclass references, ports and systems, plus deliberate data-quality issues for the model-health audit.</p>
+              <div class="sample-actions"><button class="btn sm primary" data-sample="ifc">Open</button><a class="btn sm" href="?sample=ifc&amp;lens=kg">Knowledge graph</a><a class="btn sm" href="?sample=ifc&amp;lens=types">Types &amp; classes</a></div>
+            </article>
+            <article class="sample-card">
+              <div class="sample-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></svg><h3>Office blocks (Revit export)</h3><span class="fmt">IFC2x3 · 1.3 MB</span></div>
+              <p>A real Revit IFC export with CAD presentation layers, wall types and classification references. Try the breakdown tree by Storey → Layer.</p>
+              <p class="muted" style="font-size: 12px">BIM Whale samples by André Wisén, MIT licence.</p>
+              <div class="sample-actions"><button class="btn sm primary" data-sample="large">Open</button><a class="btn sm" href="?sample=large&amp;lens=breakdown">Breakdown tree</a><a class="btn sm" href="https://github.com/andrewisen/bim-whale-ifc-samples" target="_blank" rel="noopener noreferrer">Source ↗</a></div>
+            </article>
+            <article class="sample-card">
+              <div class="sample-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1" /><rect x="13" y="3" width="8" height="8" rx="1" /><rect x="3" y="13" width="18" height="8" rx="1" /></svg><h3>BEM demo office</h3><span class="fmt">IFC4 · 114 kB</span></div>
+              <p>Two-storey office from BIM2BEM with second-level space boundaries: a small, readable space-adjacency graph.</p>
+              <div class="sample-actions"><button class="btn sm primary" data-sample="office">Open</button><a class="btn sm" href="?sample=office&amp;lens=spaces">Space adjacency</a></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="start-sec">
+          <h2>Ten lenses on one semantic model</h2>
+          <p>Each lens projects the same knowledge graph onto a question. Every node opens an inspector with IFC attributes, property sets, materials, ontology IRIs and relationships.</p>
+          <div class="lens-grid" id="lensGrid"></div>
+        </section>
+
+        <section class="start-sec">
+          <h2>Standards and formats</h2>
+          <p>Take the graph to a triple store, a graph database, network-analysis software or a paper figure.</p>
+          <div class="grid-2">
+            <div class="card">
+              <h4>Ontologies</h4>
+              <div class="std-list">
+                <div class="std"><b>ifcOWL</b><span>Every class typed against the buildingSMART IFC4 ADD2 TC1 OWL ontology.</span></div>
+                <div class="std"><b>BOT</b><span>Site, Building, Storey, Space, Element; hasStorey, containsElement, hostsElement, adjacentZone.</span></div>
+                <div class="std"><b>Brick</b><span>Equipment classes (pumps, fans, valves, sensors…), feeds and isPartOf for systems.</span></div>
+                <div class="std"><b>LBD PROPS</b><span>Level-1 properties as literals for straightforward SPARQL.</span></div>
+              </div>
+            </div>
+            <div class="card">
+              <h4>Exports</h4>
+              <div class="std-list">
+                <div class="std"><b>RDF Turtle</b><span>Whole model or visible subgraph, ready for GraphDB, Jena or rdflib.</span></div>
+                <div class="std"><b>Neo4j Cypher</b><span>Labelled property graph with typed relationships and an inferred flag.</span></div>
+                <div class="std"><b>GraphML · CSV</b><span>Gephi, yEd, Cytoscape and NetworkX, including centralities and positions.</span></div>
+                <div class="std"><b>SVG · PNG · JSON</b><span>Vector figures for publications and node-link JSON with properties.</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="start-sec cite">
+          <div>
+            <h2 style="margin: 0 0 4px; font-size: 18px">Using BIM2KnowledgeGraph in your work?</h2>
+            <p style="margin: 0; color: var(--ink-2)">The project is MIT-licensed. If it supports research or a project, please cite it, and open an issue with feedback or results.</p>
+            <div class="author">
+              <div class="avatar">SR</div>
+              <div><b>Saddiq Ur Rehman</b><small>PhD in Architecture · Kyung Hee University</small></div>
+            </div>
+            <div class="sample-actions" style="margin-top: 14px">
+              <a class="btn sm" href="https://isaddiq.github.io" target="_blank" rel="noopener noreferrer">Author website ↗</a>
+              <a class="btn sm" href="https://github.com/isaddiq/BIM2KnowledgeGraph/issues" target="_blank" rel="noopener noreferrer">Open an issue ↗</a>
+            </div>
+          </div>
+<pre class="bib" id="bibtex">@software{rehman_BIM2KnowledgeGraph_2026,
+  author       = {Saddiq Ur Rehman},
+  title        = {BIM2KnowledgeGraph: IFC to semantic knowledge graphs},
+  year         = {2026},
+  publisher    = {GitHub},
+  howpublished = {\url{https://github.com/isaddiq/BIM2KnowledgeGraph}},
+}<button type="button" class="btn sm" id="copyBib">Copy</button></pre>
+        </section>
+
+        <footer class="start-foot">
+          <span>© 2026 BIM2KnowledgeGraph · MIT License · Files you open are processed locally in your browser.</span>
+          <nav aria-label="Links">
+            <a href="https://github.com/isaddiq/BIM2KnowledgeGraph" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/isaddiq/BIM2KnowledgeGraph/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+            <a href="https://isaddiq.github.io/BIM2BEM/" target="_blank" rel="noopener noreferrer">BIM2BEM</a>
+            <a href="https://isaddiq.github.io" target="_blank" rel="noopener noreferrer">Author</a>
+          </nav>
+        </footer>
+      </div>
+    </div>
+
+    <div class="loading" id="loading">
+      <div class="loading-card">
+        <div class="load-head">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <h4 id="loadTitle">Processing…</h4>
+            <div class="muted" id="loadFile"></div>
+          </div>
+        </div>
+        <div class="bar"><div id="loadBar"></div></div>
+        <div id="loadText"></div>
+      </div>
+    </div>
+
+    <div class="tooltip" id="tip"></div>
+    <div class="ctx-menu" id="ctxMenu"></div>
+
+    <!-- Visitor statistics (opened from the top-bar button) -->
+    <div id="vc-popover" class="vc-popover" role="dialog" aria-label="Visitor statistics">
+      <div class="vc-popover-top">
+        <span>Visitor statistics</span>
+        <button type="button" class="vc-pop-close" id="vcClose" aria-label="Close visitor statistics">&times;</button>
+      </div>
+      <a href="https://s05.flagcounter.com/more/asA7" target="_blank" rel="noopener noreferrer" class="vc-flag-link" title="Full analytics">
+        <img src="https://s05.flagcounter.com/count2/asA7/bg_FFFFFF/txt_000000/border_CCCCCC/columns_8/maxflags_250/viewers_0/labels_1/pageviews_0/flags_0/percent_0/" alt="Flag Counter" border="0" class="vc-flag-img" loading="eager" fetchpriority="low" referrerpolicy="no-referrer-when-downgrade" />
+      </a>
+    </div>
+  </body>
+</html>
