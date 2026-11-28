@@ -1,0 +1,19 @@
+{
+  "name": "bim2kg",
+  "version": "2.0.0",
+  "private": true,
+  "description": "IFC to semantic knowledge graphs in the browser. The app has no build step; this file only declares the test tooling.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run-tests.mjs",
+    "test:python": "python tests/validate_exports.py tests/out",
+    "serve": "python -m http.server 8000",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "oxigraph": "0.5.13",
+    "puppeteer-core": "^25.19.0",
+    "web-ifc": "0.0.81"
+  }
+}

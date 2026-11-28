@@ -82,6 +82,63 @@
     const groups = nodes.filter((n) => n.kind === "System" || n.kind === "Zone" || n.kind === "Group");
     if (groups.length) add({ id: "empty-group", group: "MEP topology", severity: "info", title: "Empty systems / zones / groups", description: "Groups with no assigned members.", affected: groups.filter((g) => !model.inE(g.id, "memberOf").length).map((g) => g.id), population: groups.length });
 
+    // MEP network analytics (ports → feeds / connectedViaPorts)
+    const equip = flow.filter((n) => !S.isA(n.cls, "IfcFlowSegment") && !S.isA(n.cls, "IfcFlowFitting"));
+    if (equip.length) {
+      const linked = (n) => model.outE(n.id).concat(model.inE(n.id)).some((e) => e.pred === "feeds" || e.pred === "connectedViaPorts");
+      add({ id: "equip-disconnected", group: "MEP topology", severity: "warning", kind: "data", title: "Equipment without network connections", description: "Distribution equipment (not segments or fittings) with no connected port — no feeds or connectedViaPorts relationship.", affected: equip.filter((n) => !linked(n)).map((n) => n.id), population: equip.length });
+    }
+    const netNodes = flow.filter((n) => model.outE(n.id).concat(model.inE(n.id)).some((e) => e.pred === "feeds" || e.pred === "connectedViaPorts"));
+    if (netNodes.length) {
+      const idx = new Map(netNodes.map((n, i) => [n.id, i]));
+      const parent = netNodes.map((_, i) => i);
+      const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+      for (const e of model.edges) if ((e.pred === "feeds" || e.pred === "connectedViaPorts") && idx.has(e.s) && idx.has(e.t)) parent[find(idx.get(e.s))] = find(idx.get(e.t));
+      const comp = new Map();
+      netNodes.forEach((n, i) => { const r = find(i); if (!comp.has(r)) comp.set(r, []); comp.get(r).push(n.id); });
+      const sizes = [...comp.values()].sort((a, b) => b.length - a.length);
+      const small = sizes.slice(1).filter((c) => c.length <= 3).flat();
+      add({ id: "mep-islands", group: "MEP topology", severity: "info", kind: "data", title: "Isolated MEP sub-networks", description: `The connected distribution network splits into ${sizes.length} component${sizes.length === 1 ? "" : "s"} (largest ${sizes[0].length} elements). Listed: elements in components of at most 3 elements, outside the largest network.`, affected: small, population: netNodes.length, metric: { components: sizes.length, largest: sizes[0].length } });
+    }
+    const conflicting = model.edges.filter((e) => e.pred === "connectedViaPorts" && e.attrs?.reason === "conflicting flow directions");
+    if (model.edges.some((e) => e.pred === "portConnectedTo")) add({ id: "port-direction", group: "MEP topology", severity: "warning", kind: "data", title: "Connected ports with conflicting or missing flow direction", description: "Port pairs where FlowDirection does not give one direction (both SOURCE, both SINK, SOURCEANDSINK or unset). These produce the undirected connectedViaPorts instead of feeds.", affected: [...new Set(model.edges.filter((e) => e.pred === "connectedViaPorts").flatMap((e) => [e.s, e.t]))], count: model.edges.filter((e) => e.pred === "connectedViaPorts").length, population: model.edges.filter((e) => e.pred === "portConnectedTo").length, metric: { conflicting: conflicting.length } });
+
+    // Units
+    const unitPop = [];
+    const unitMissing = [];
+    for (const n of physical) for (const ps of model.propertySets(n)) for (const p of ps.props) {
+      if (!p.quantity && !p.unitType) continue;
+      if (p.datatype === "IfcQuantityCount" || p.datatype === "IfcQuantityNumber") continue;
+      unitPop.push(n.id);
+      if (!p.unit) unitMissing.push(n.id);
+    }
+    add({ id: "unit-missing", group: "Units & quantities", severity: "warning", kind: "data", title: "Quantities without a resolvable unit", description: "Quantity or measure values whose unit is neither given explicitly nor defined in the project IfcUnitAssignment. Such values cannot be compared or converted safely.", affected: [...new Set(unitMissing)], count: unitMissing.length, population: unitPop.length });
+    const negQ = [];
+    for (const n of physical) for (const ps of model.propertySets(n)) if (ps.kind === "Q") for (const p of ps.props) if (typeof p.value === "number" && (p.value < 0 || !Number.isFinite(p.value))) negQ.push(n.id);
+    add({ id: "quantity-invalid", group: "Units & quantities", severity: "warning", kind: "data", title: "Invalid quantity values", description: "Negative or non-finite values in IfcElementQuantity (lengths, areas, volumes and weights must be ≥ 0).", affected: [...new Set(negQ)], count: negQ.length, population: physical.length });
+    for (const u of model.meta.conversion?.unitIssues || []) add({ id: "unit-project-" + u.slice(8, 20), group: "Units & quantities", severity: "warning", kind: "data", title: "Incomplete project units", description: u, affected: [], count: 1, population: 1 });
+
+    // Space boundaries: ambiguous access elements and unverified adjacency
+    const ambiguous = model.edges.filter((e) => e.pred === "accessTo" && e.origin === "candidate");
+    if (model.boundaries?.length) {
+      add({ id: "access-ambiguous", group: "Spatial structure", severity: "info", kind: "data", title: "Doors / stairs bounding more than two spaces", description: "Access edges derived from such elements are candidates that need verification.", affected: [...new Set(ambiguous.map((e) => e.attrs.via))], count: ambiguous.length, population: model.edges.filter((e) => e.pred === "accessTo").length });
+      const cand = model.edges.filter((e) => e.pred === "sharesBoundaryElement");
+      add({ id: "adjacency-unverified", group: "Spatial structure", severity: "info", kind: "limitation", title: "Space adjacency that cannot be verified", description: "Space pairs bounded by the same element without boundary geometry or CorrespondingBoundary pairing. They are exported as sharesBoundaryElement candidates, not as adjacency.", affected: [...new Set(cand.flatMap((e) => [e.s, e.t]))], count: cand.length, population: cand.length + model.edges.filter((e) => e.pred === "adjacentTo").length });
+    }
+
+    // Converter coverage (limitations, not model errors)
+    const conv = model.meta.conversion || {};
+    const generic = (conv.genericRelTypes || []).reduce((s, r) => s + r.count, 0);
+    if (generic) add({ id: "rel-generic", group: "Converter coverage", severity: "info", kind: "limitation", title: "Relationships without a dedicated mapping", description: `Mapped to the generic b2kg:relatedTo: ${(conv.genericRelTypes || []).map((r) => `${r.type} (${r.count})`).join(", ")}.`, affected: [], count: generic, population: generic + model.meta.counts.explicit });
+    const skippedRel = (conv.skippedRelTypes || []).reduce((s, r) => s + r.count, 0);
+    if (skippedRel) add({ id: "rel-skipped", group: "Converter coverage", severity: "info", kind: "limitation", title: "Relationships not represented in the graph", description: (conv.skippedRelTypes || []).map((r) => `${r.type} (${r.count})`).join(", ") + ".", affected: [], count: skippedRel, population: skippedRel + model.meta.counts.explicit });
+    const skippedTypes = (conv.skippedTypes || []).reduce((s, r) => s + r.count, 0);
+    if (skippedTypes) add({ id: "types-skipped", group: "Converter coverage", severity: "warning", kind: "limitation", title: "Entity types excluded from the graph", description: (conv.skippedTypes || []).map((r) => `${r.type} (${r.count}): ${r.reason}`).join("; "), affected: [], count: skippedTypes, population: model.meta.entityCount || skippedTypes });
+    if (model.meta.parseErrors) add({ id: "parse-errors", group: "Identity", severity: "error", kind: "data", title: "Malformed STEP instances", description: "Instances that could not be indexed or whose arguments could not be decoded.", affected: [], count: model.meta.parseErrors, population: model.meta.entityCount || 1 });
+    if (!/IFC2X3|IFC4/.test(model.meta.schema || "")) add({ id: "schema-unknown", group: "Identity", severity: "warning", kind: "limitation", title: "Unrecognised IFC schema", description: `FILE_SCHEMA is “${model.meta.schema || "missing"}”; the converter supports IFC2X3, IFC4 and IFC4X3 (class taxonomy union).`, affected: [], count: 1, population: 1 });
+
+    // kind: "data" = invalid or inconsistent IFC data, "optional" = missing optional information, "limitation" = converter limitation
+    for (const c of checks) if (!c.kind) c.kind = c.severity === "info" ? "optional" : "data";
     const W = { error: 3, warning: 2, info: 1 };
     let num = 0, den = 0;
     for (const c of checks) {

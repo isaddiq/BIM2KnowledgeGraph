@@ -4,19 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>BIM2KnowledgeGraph · IFC to semantic knowledge graphs in the browser</title>
-    <meta name="description" content="Free, open-source IFC knowledge graph studio: turn IFC2x3, IFC4 and IFC4x3 models into ontology-aligned knowledge graphs (ifcOWL, BOT, Brick), run network analytics, space syntax and model-health checks, and export RDF, Neo4j Cypher or GraphML. Nothing is uploaded." />
-    <meta name="keywords" content="IFC, knowledge graph, BIM, linked building data, ifcOWL, BOT, Brick, RDF, Turtle, Neo4j, GraphML, network analysis, space syntax, model checking, IFC2x3, IFC4, IFC4x3, digital twin" />
+    <meta name="description" content="Free, open-source IFC knowledge graph studio: turn IFC2x3, IFC4 and IFC4x3 models into RDF and property graphs aligned to BOT, ifcOWL, Brick, QUDT and PROV-O, with IFC provenance, SPARQL, SHACL validation, a synchronised 3D IFC viewer and exports to Turtle, JSON-LD, GraphML, CSV and Neo4j. Nothing is uploaded." />
+    <meta name="keywords" content="IFC, knowledge graph, BIM, linked building data, BOT, ifcOWL, Brick, QUDT, PROV-O, RDF, Turtle, JSON-LD, SPARQL, SHACL, Neo4j, GraphML, provenance, digital twin, IFC2x3, IFC4, IFC4x3" />
     <meta name="author" content="Saddiq Ur Rehman" />
     <meta name="robots" content="index, follow" />
     <meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b141c" media="(prefers-color-scheme: dark)" />
-    <link rel="canonical" href="https://isaddiq.github.io/BIM2KnowledgeGraph/" />
+    <link rel="canonical" href="https://isaddiq.github.io/BIM2KG/" />
     <meta property="og:site_name" content="BIM2KnowledgeGraph" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://isaddiq.github.io/BIM2KnowledgeGraph/" />
+    <meta property="og:url" content="https://isaddiq.github.io/BIM2KG/" />
     <meta property="og:title" content="BIM2KnowledgeGraph · From IFC model to knowledge graph" />
-    <meta property="og:description" content="Turn IFC models into ontology-aligned knowledge graphs, analyse them and export RDF, Cypher or GraphML, entirely in the browser." />
-    <meta property="og:image" content="https://isaddiq.github.io/BIM2KnowledgeGraph/assets/img/icon-512.png" />
+    <meta property="og:description" content="Turn IFC models into traceable knowledge graphs: ontology profiles, SPARQL, validation, 3D synchronisation and RDF / property-graph exports, entirely in the browser." />
+    <meta property="og:image" content="https://isaddiq.github.io/BIM2KG/assets/img/icon-512.png" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="assets/img/icon.svg" />
     <link rel="icon" type="image/png" sizes="512x512" href="assets/img/icon-512.png" />
@@ -26,8 +26,8 @@
         "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "BIM2KnowledgeGraph",
-        "url": "https://isaddiq.github.io/BIM2KnowledgeGraph/",
-        "description": "Browser-based conversion of IFC building models into semantic knowledge graphs aligned to ifcOWL, BOT and Brick, with network analytics, model-health checks and RDF / Cypher / GraphML export.",
+        "url": "https://isaddiq.github.io/BIM2KG/",
+        "description": "Browser-based conversion of IFC building models into RDF and labelled property graphs with IFC provenance, ontology profiles (BOT, ifcOWL, Brick, QUDT, PROV-O), SPARQL, SHACL validation and a synchronised 3D IFC viewer.",
         "applicationCategory": "DesignApplication",
         "operatingSystem": "Any (modern web browser)",
         "isAccessibleForFree": true,
@@ -48,16 +48,32 @@
         document.documentElement.setAttribute("data-theme", t);
       })();
     </script>
+    <!-- three.js addons import "three" by name; the map lets the 3D viewer load them from the CDN without a bundler -->
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/force-graph@1.49.6/dist/force-graph.min.js" defer></script>
     <script src="assets/js/studio/schema.js" defer></script>
+    <script src="assets/js/studio/ifcowl-classes.js" defer></script>
+    <script src="assets/js/studio/vocab.js" defer></script>
     <script src="assets/js/studio/step-parser.js" defer></script>
+    <script src="assets/js/studio/geometry.js" defer></script>
     <script src="assets/js/studio/model.js" defer></script>
+    <script src="assets/js/studio/enrich.js" defer></script>
+    <script src="assets/js/studio/contacts.js" defer></script>
     <script src="assets/js/studio/analytics.js" defer></script>
     <script src="assets/js/studio/health.js" defer></script>
+    <script src="assets/js/studio/profiles.js" defer></script>
     <script src="assets/js/studio/views.js" defer></script>
+    <script src="assets/js/studio/rdf.js" defer></script>
+    <script src="assets/js/studio/shapes.js" defer></script>
+    <script src="assets/js/studio/sparql.js" defer></script>
+    <script src="assets/js/studio/nlq.js" defer></script>
     <script src="assets/js/studio/exporters.js" defer></script>
+    <script src="assets/js/studio/compare.js" defer></script>
+    <script src="assets/js/studio/mlexport.js" defer></script>
     <script src="assets/js/studio/renderer.js" defer></script>
+    <script src="assets/js/studio/viewer3d.js" defer></script>
+    <script src="assets/js/studio/panels.js" defer></script>
     <script src="assets/js/studio/app.js" defer></script>
     <script src="assets/js/start.js" defer></script>
   </head>
@@ -73,6 +89,7 @@
         <span class="brand-name"><span class="brand-full">BIM<span class="brand-two">2</span>KnowledgeGraph</span><span class="brand-short">BIM<span class="brand-two">2</span>KG</span></span>
       </button>
       <span class="brand-tag">IFC → semantic knowledge graph</span>
+      <nav class="ws-nav" id="wsNav" aria-label="Workspaces" hidden></nav>
       <div class="kg-spacer"></div>
       <div class="file-chip" id="fileChip" hidden>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4" /></svg>
@@ -100,7 +117,7 @@
           <button class="icon-btn" id="btnTheme" title="Toggle light / dark theme" aria-label="Toggle theme">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
           </button>
-          <a class="icon-btn" href="https://github.com/isaddiq/BIM2KnowledgeGraph" target="_blank" rel="noopener noreferrer" title="GitHub repository" aria-label="GitHub">
+          <a class="icon-btn" href="https://github.com/isaddiq/BIM2KG" target="_blank" rel="noopener noreferrer" title="GitHub repository" aria-label="GitHub">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
           </a>
         </div>
@@ -162,6 +179,17 @@
             <section class="side-sec needs-model" hidden>
               <div class="field-label">Discipline</div>
               <div class="chips" id="domainChips" style="margin-top: 6px"></div>
+              <div class="field" style="margin-top: 12px">
+                <label for="ontoFilter">Ontology mapping</label>
+                <select id="ontoFilter">
+                  <option value="">Any node</option>
+                  <option value="bot">Mapped to BOT</option>
+                  <option value="!bot">Not mapped to BOT</option>
+                  <option value="brick">Mapped to Brick / RealEstateCore</option>
+                  <option value="beo">Mapped to BEO</option>
+                  <option value="s4bldg">Mapped to SAREF4BLDG</option>
+                </select>
+              </div>
               <div id="kindBox">
                 <div class="filter-head"><span class="field-label">Node kinds</span></div>
                 <div class="list-box" id="kindList"></div>
@@ -191,6 +219,7 @@
                   <option value="storeys">Storey layers</option>
                   <option value="clusters">Clusters (by colour group)</option>
                   <option value="circular">Circular</option>
+                  <option value="grid">Grid</option>
                 </select>
               </div>
               <div class="field-row">
@@ -268,12 +297,27 @@
           <div class="div"></div>
           <button class="icon-btn" id="tPause" title="Freeze / resume layout (Space)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14M16 5v14" /></svg></button>
           <button class="icon-btn" id="tReheat" title="Re-run layout &amp; release pinned nodes"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" /></svg></button>
-          <button class="icon-btn" id="t3d" title="Toggle 3D view"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M12 22V12M21 7l-9 5-9-5" /></svg></button>
+          <button class="icon-btn" id="t3dModel" title="IFC 3D model (synchronised with the graph)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13" /><path d="M9 21v-6h6v6" /></svg></button>
+          <button class="icon-btn" id="tFull" title="Full screen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg></button>
+          <div class="div"></div>
+          <button class="icon-btn" id="t3d" title="Graph in 3D"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M12 22V12M21 7l-9 5-9-5" /></svg></button>
           <div class="div"></div>
           <button class="icon-btn" id="tPng" title="Save PNG"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M21 17l-5-5-8 7" /></svg></button>
           <button class="icon-btn" id="tSvg" title="Save vector SVG (2D)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L20 4M8 4h12v12" /></svg></button>
         </div>
-        <div class="legend" id="legend" hidden></div>
+        <div class="legend collapsed" id="legend" hidden></div>
+        <section class="v3d" id="viewer3d" hidden aria-label="IFC 3D model">
+          <div class="v3d-bar">
+            <b>IFC model</b><span class="v3d-info" id="v3dInfo"></span>
+            <span class="grow"></span>
+            <button class="btn sm ghost" data-act="v3d-fit" title="Zoom to selection">Zoom</button>
+            <button class="btn sm ghost" data-act="v3d-isolate" title="Isolate selection / show all">Isolate</button>
+            <button class="btn sm ghost" data-act="v3d-hide" title="Hide selection">Hide</button>
+            <button class="btn sm ghost" data-act="v3d-showall" title="Show everything">Show all</button>
+            <button class="icon-btn" data-act="v3d-close" title="Close 3D model">×</button>
+          </div>
+          <div class="v3d-canvas" id="v3dCanvas"></div>
+        </section>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </main>
 
@@ -303,9 +347,10 @@
             <span class="start-kicker"><b>Open source</b>Runs entirely in your browser</span>
             <h1>From IFC model to <em>knowledge graph.</em></h1>
             <p>
-              BIM2KnowledgeGraph reads an IFC model, turns every objectified relationship into a typed edge aligned to ifcOWL, BOT and Brick, infers what the model only
-              implies (hosting, MEP flow, space adjacency and access), and gives you the lenses, network analytics and quality checks to study it. Every inferred
-              fact states the rule that produced it. Files never leave your machine.
+              BIM2KnowledgeGraph turns an IFC model into a knowledge graph you can trace back to the file: every node keeps its GlobalId and STEP id, every
+              relationship names the IFC relationship it came from, and everything the tool derives (hosting, flow, space adjacency, access, geometric contact)
+              records its rule, parameters and verification state. Query it with SPARQL, check it with SHACL, see it next to the 3D model, and export RDF or a
+              property graph. Files never leave your machine.
             </p>
             <div class="start-actions">
               <button type="button" class="btn primary lg" onclick="document.getElementById('fileInput').click()">
@@ -344,9 +389,9 @@
         <ol class="start-steps" aria-label="Workflow">
           <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg><div><b>1 · Index</b><p>Every STEP instance indexed by byte range; arguments decode on demand.</p></div></li>
           <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8 7l3 9M16 7l-3 9" /></svg><div><b>2 · Model</b><p>IfcRel* become typed edges; psets, units, materials and layers resolve.</p></div></li>
-          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /><circle cx="12" cy="12" r="3" /></svg><div><b>3 · Infer</b><p>Hosting, port-to-port flow, adjacency and door access, with provenance.</p></div></li>
-          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18" /><path d="M7 15l4-5 3 3 5-7" /></svg><div><b>4 · Analyse</b><p>Lenses, centralities, communities, space syntax and 20 health checks.</p></div></li>
-          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg><div><b>5 · Export</b><p>RDF Turtle, Neo4j Cypher, GraphML, JSON, CSV, SVG and PNG.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /><circle cx="12" cy="12" r="3" /></svg><div><b>3 · Enrich</b><p>Hosting, flow, adjacency, access and geometric contact, each with its rule and verification state.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18" /><path d="M7 15l4-5 3 3 5-7" /></svg><div><b>4 · Query &amp; check</b><p>SPARQL, plain-language questions, network analytics, SHACL and IFC quality checks.</p></div></li>
+          <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg><div><b>5 · Export</b><p>Six RDF formats, GraphML, GEXF, CSV, JSON, Cypher, ML datasets and a validated export package.</p></div></li>
         </ol>
 
         <section class="start-sec">
@@ -371,14 +416,14 @@
             </article>
             <article class="sample-card">
               <div class="sample-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1" /><rect x="13" y="3" width="8" height="8" rx="1" /><rect x="3" y="13" width="18" height="8" rx="1" /></svg><h3>BEM demo office</h3><span class="fmt">IFC4 · 114 kB</span></div>
-              <p>Two-storey office from BIM2BEM with second-level space boundaries: a small, readable space-adjacency graph.</p>
+              <p>Two-storey office with second-level space boundaries: a small, readable space-adjacency graph.</p>
               <div class="sample-actions"><button class="btn sm primary" data-sample="office">Open</button><a class="btn sm" href="?sample=office&amp;lens=spaces">Space adjacency</a></div>
             </article>
           </div>
         </section>
 
         <section class="start-sec">
-          <h2>Ten lenses on one semantic model</h2>
+          <h2>Lenses on one semantic model</h2>
           <p>Each lens projects the same knowledge graph onto a question. Every node opens an inspector with IFC attributes, property sets, materials, ontology IRIs and relationships.</p>
           <div class="lens-grid" id="lensGrid"></div>
         </section>
@@ -390,19 +435,19 @@
             <div class="card">
               <h4>Ontologies</h4>
               <div class="std-list">
-                <div class="std"><b>ifcOWL</b><span>Every class typed against the buildingSMART IFC4 ADD2 TC1 OWL ontology.</span></div>
-                <div class="std"><b>BOT</b><span>Site, Building, Storey, Space, Element; hasStorey, containsElement, hostsElement, adjacentZone.</span></div>
-                <div class="std"><b>Brick</b><span>Equipment classes (pumps, fans, valves, sensors…), feeds and isPartOf for systems.</span></div>
-                <div class="std"><b>LBD PROPS</b><span>Level-1 properties as literals for straightforward SPARQL.</span></div>
+                <div class="std"><b>BOT</b><span>Default topology profile: Site, Building, Storey, Space, Zone, Element with domain-checked BOT relations.</span></div>
+                <div class="std"><b>ifcOWL</b><span>Class alignment to IFC2X3_TC1 or IFC4_ADD2_TC1, only for classes that exist in that ontology.</span></div>
+                <div class="std"><b>QUDT · PROV-O</b><span>Quantities with units and quantity kinds; source file, conversion activity and statement provenance.</span></div>
+                <div class="std"><b>Optional</b><span>Brick 1.4 + RealEstateCore, BEO, OPM, SOSA/SSN, GeoSPARQL, OMG, SAREF4BLDG, LBD PROPS.</span></div>
               </div>
             </div>
             <div class="card">
               <h4>Exports</h4>
               <div class="std-list">
-                <div class="std"><b>RDF Turtle</b><span>Whole model or visible subgraph, ready for GraphDB, Jena or rdflib.</span></div>
-                <div class="std"><b>Neo4j Cypher</b><span>Labelled property graph with typed relationships and an inferred flag.</span></div>
-                <div class="std"><b>GraphML · CSV</b><span>Gephi, yEd, Cytoscape and NetworkX, including centralities and positions.</span></div>
-                <div class="std"><b>SVG · PNG · JSON</b><span>Vector figures for publications and node-link JSON with properties.</span></div>
+                <div class="std"><b>RDF</b><span>Turtle, JSON-LD, TriG, N-Quads, N-Triples and RDF/XML, with named graphs for extracted, derived and provenance statements.</span></div>
+                <div class="std"><b>Property graph</b><span>GraphML, GEXF, nodes / edges CSV, JSON and Neo4j Cypher, with provenance on every relationship.</span></div>
+                <div class="std"><b>Graph profiles</b><span>From the full-fidelity L0 graph to spatial, MEP, material, process, digital-twin and robot-navigation graphs.</span></div>
+                <div class="std"><b>Research</b><span>Export package with validation report, ML datasets, material passport, SVG / PNG figures.</span></div>
               </div>
             </div>
           </div>
@@ -418,24 +463,24 @@
             </div>
             <div class="sample-actions" style="margin-top: 14px">
               <a class="btn sm" href="https://isaddiq.github.io" target="_blank" rel="noopener noreferrer">Author website ↗</a>
-              <a class="btn sm" href="https://github.com/isaddiq/BIM2KnowledgeGraph/issues" target="_blank" rel="noopener noreferrer">Open an issue ↗</a>
+              <a class="btn sm" href="https://github.com/isaddiq/BIM2KG/issues" target="_blank" rel="noopener noreferrer">Open an issue ↗</a>
             </div>
           </div>
-<pre class="bib" id="bibtex">@software{rehman_BIM2KnowledgeGraph_2026,
+<pre class="bib" id="bibtex">@software{rehman_BIM2KG_2026,
   author       = {Saddiq Ur Rehman},
-  title        = {BIM2KnowledgeGraph: IFC to semantic knowledge graphs},
+  title        = {BIM2KnowledgeGraph (BIM2KG): IFC to traceable knowledge graphs},
   year         = {2026},
+  version      = {2.0.0},
   publisher    = {GitHub},
-  howpublished = {\url{https://github.com/isaddiq/BIM2KnowledgeGraph}},
+  howpublished = {\url{https://github.com/isaddiq/BIM2KG}},
 }<button type="button" class="btn sm" id="copyBib">Copy</button></pre>
         </section>
 
         <footer class="start-foot">
           <span>© 2026 BIM2KnowledgeGraph · MIT License · Files you open are processed locally in your browser.</span>
           <nav aria-label="Links">
-            <a href="https://github.com/isaddiq/BIM2KnowledgeGraph" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href="https://github.com/isaddiq/BIM2KnowledgeGraph/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
-            <a href="https://isaddiq.github.io/BIM2BEM/" target="_blank" rel="noopener noreferrer">BIM2BEM</a>
+            <a href="https://github.com/isaddiq/BIM2KG" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/isaddiq/BIM2KG/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
             <a href="https://isaddiq.github.io" target="_blank" rel="noopener noreferrer">Author</a>
           </nav>
         </footer>

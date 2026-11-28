@@ -52,9 +52,26 @@
       if (this.edgeKeys.has(key)) return null;
       this.edgeKeys.add(key);
       const p = S.PRED[pred] || S.PRED.related;
-      const e = { id: this.edges.length, s, t, pred, cat: p.cat, inferred: !!p.inferred, attrs: attrs || null };
+      // origin: explicit (an IfcRel instance), derived (deterministic rule), geometric, or candidate (needs verification)
+      const origin = attrs?.origin || (p.inferred ? "derived" : "explicit");
+      const e = { id: this.edges.length, s, t, pred, cat: p.cat, inferred: origin !== "explicit", origin, attrs: attrs || null };
       this.edges.push(e);
       return e;
+    }
+
+    /** Remove every non-explicit edge (before re-running enrichment rules). */
+    dropDerived() {
+      const keep = this.edges.filter((e) => e.origin === "explicit");
+      this.edges = [];
+      this.edgeKeys = new Set();
+      for (const e of keep) {
+        e.id = this.edges.length;
+        this.edges.push(e);
+        this.edgeKeys.add(e.s + "|" + e.pred + "|" + e.t);
+      }
+      if (this.nodes.has("exterior")) this.nodes.delete("exterior");
+      for (const n of this.nodes.values()) delete n.hostId;
+      this.buildIndex();
     }
 
     buildIndex() {
@@ -95,10 +112,14 @@
       if (node.typeId) {
         const t = this.nodes.get(node.typeId);
         if (t) {
-          const own = new Set(out.map((p) => p.name));
+          // IFC: an occurrence property overrides the type property of the same set and name;
+          // the type's other properties still apply (merge per property, not per set).
+          const ownProps = new Set(out.flatMap((p) => p.props.map((x) => p.name + "\u0000" + x.name)));
           for (const id of t.psetIds || []) {
             const p = this.psets.get(id);
-            if (p && !own.has(p.name)) out.push({ ...p, inherited: true });
+            if (!p) continue;
+            const props = p.props.filter((x) => !ownProps.has(p.name + "\u0000" + x.name));
+            if (props.length) out.push({ ...p, props, inherited: true });
           }
         }
       }
@@ -339,6 +360,10 @@
         psets: this.psets.size,
         properties: props.size,
         inferred: this.edges.filter((e) => e.inferred).length,
+        explicit: this.edges.filter((e) => e.origin === "explicit").length,
+        derived: this.edges.filter((e) => e.origin === "derived").length,
+        geometric: this.edges.filter((e) => e.origin === "geometric").length,
+        candidate: this.edges.filter((e) => e.origin === "candidate").length,
       };
     }
   }
@@ -359,6 +384,13 @@
     m.meta.fileSize = opts.fileSize || step.text.length;
     m.meta.entityCount = step.size;
     m.meta.parseErrors = step.errors;
+    m.meta.sourceHash = opts.sourceHash || "";
+    m.meta.converterVersion = KG.Vocab ? KG.Vocab.VERSION : "";
+    m.meta.mappingVersion = KG.Vocab ? KG.Vocab.MAPPING_VERSION : "";
+    m.meta.convertedAt = new Date().toISOString();
+    m.meta.modelKey = opts.modelKey || "m1";
+    m.meta.discipline = opts.discipline || "";
+    const conversion = (m.meta.conversion = { skippedTypes: [], skippedRelTypes: [], genericRelTypes: [], unitIssues: [], notes: [] });
 
     // Entity type histogram (all STEP instances)
     const typeHist = [];
@@ -368,37 +400,76 @@
 
     // ── Units ──
     const units = {};
-    const describeUnit = (id) => {
+    const unitInfo = {};
+    const V = KG.Vocab;
+    const unitCache = new Map();
+    /** Describe an IFC unit: type, symbol, SI scale factor and the QUDT unit (when one is known). */
+    const describeUnit = (id, depth = 0) => {
+      if (unitCache.has(id)) return unitCache.get(id);
       const t = step.type(id);
       const a = step.args(id);
+      let u = null;
       if (t === "IFCSIUNIT") {
         const name = str(a[3]);
         const prefix = str(a[2]);
-        return { type: str(a[1]), symbol: (S.SI_PREFIX[prefix] || "") + (S.SI_SYMBOL[name] || name.toLowerCase()) };
-      }
-      if (t === "IFCCONVERSIONBASEDUNIT" || t === "IFCCONVERSIONBASEDUNITWITHOFFSET") {
-        return { type: str(a[1]), symbol: str(a[2]).toLowerCase() };
-      }
-      if (t === "IFCCONTEXTDEPENDENTUNIT") return { type: str(a[1]), symbol: str(a[2]) };
-      if (t === "IFCDERIVEDUNIT") {
-        return { type: str(a[1]), symbol: str(a[2]) || str(a[1]).replace(/UNIT$/, "").toLowerCase() };
-      }
-      if (t === "IFCMONETARYUNIT") return { type: "MONETARYUNIT", symbol: str(a[0]) };
-      return null;
+        const q = V?.SI_QUDT[name]?.[prefix || ""];
+        // the SI base unit of mass is the kilogram; IFC states it as GRAM with prefix KILO
+        let scale = prefix ? V?.PREFIX_SCALE[prefix] ?? 1 : 1;
+        if (name === "GRAM") scale /= 1000;
+        if (name === "SQUARE_METRE") scale = scale * scale;
+        if (name === "CUBIC_METRE") scale = scale * scale * scale;
+        u = { type: str(a[1]), symbol: (S.SI_PREFIX[prefix] || "") + (S.SI_SYMBOL[name] || name.toLowerCase()), name: (prefix ? prefix + " " : "") + name, scale: name === "DEGREE_CELSIUS" ? null : scale, qudt: q ? "unit:" + q : null };
+      } else if (t === "IFCCONVERSIONBASEDUNIT" || t === "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+        const name = str(a[2]);
+        let scale = null;
+        const mwu = refId(a[3]);
+        if (mwu && depth < 3) {
+          const ma = step.args(mwu);
+          const v = plain(ma[0]).value;
+          const base = refId(ma[1]) ? describeUnit(refId(ma[1]), depth + 1) : null;
+          if (typeof v === "number" && base?.scale != null) scale = v * base.scale;
+        }
+        const q = V?.CONV_QUDT[name.toUpperCase()];
+        u = { type: str(a[1]), symbol: name.toLowerCase(), name, scale, qudt: q ? "unit:" + q : null };
+      } else if (t === "IFCCONTEXTDEPENDENTUNIT") u = { type: str(a[1]), symbol: str(a[2]), name: str(a[2]), scale: null, qudt: null };
+      else if (t === "IFCDERIVEDUNIT") {
+        const type = str(a[1]);
+        // Only map a derived unit to QUDT when all of its elements are unprefixed SI units.
+        const allSI = refIds(a[0]).every((el) => {
+          const ua = refId(step.args(el)[0]);
+          return ua && step.type(ua) === "IFCSIUNIT" && !str(step.args(ua)[2]);
+        });
+        const q = allSI ? V?.DERIVED_QUDT[type] : null;
+        u = { type, symbol: str(a[2]) || type.replace(/UNIT$/, "").toLowerCase(), name: type, scale: allSI ? 1 : null, qudt: q ? "unit:" + q : null };
+      } else if (t === "IFCMONETARYUNIT") u = { type: "MONETARYUNIT", symbol: str(a[0]), name: str(a[0]), scale: null, qudt: null };
+      unitCache.set(id, u);
+      return u;
     };
     for (const pid of step.ofType("IFCPROJECT")) {
       const ua = refId(step.args(pid)[8]);
       if (ua) for (const uid of refIds(step.args(ua)[0])) {
         const u = describeUnit(uid);
-        if (u && u.type && !units[u.type]) units[u.type] = u.symbol;
+        if (u && u.type && !units[u.type]) {
+          units[u.type] = u.symbol;
+          unitInfo[u.type] = u;
+        }
       }
     }
     m.meta.units = units;
+    m.meta.unitInfo = unitInfo;
+    m.meta.lengthScale = unitInfo.LENGTHUNIT?.scale ?? null; // model length unit → metres
+    if (!unitInfo.LENGTHUNIT) conversion.unitIssues.push("No project LENGTHUNIT in IfcUnitAssignment; lengths cannot be converted to metres.");
+    for (const [ut] of [["AREAUNIT"], ["VOLUMEUNIT"]]) if (!unitInfo[ut]) conversion.unitIssues.push(`No project ${ut} in IfcUnitAssignment.`);
+    /** Returns { symbol, qudt, type, scale, source } for a property / quantity value. */
     const unitFor = (unitArg, measureType) => {
       const uid = refId(unitArg);
-      if (uid) return describeUnit(uid)?.symbol || "";
+      if (uid) {
+        const u = describeUnit(uid);
+        return u ? { ...u, source: "explicit" } : { symbol: "", source: "unresolved" };
+      }
       const ut = S.MEASURE_UNIT[measureType];
-      return ut ? units[ut] || "" : "";
+      const u = ut ? unitInfo[ut] : null;
+      return u ? { ...u, source: "project-default" } : { symbol: "", source: ut ? "missing" : "none", type: ut || null };
     };
 
     // ── Authoring application / provenance ──
@@ -420,10 +491,16 @@
     const relTypes = [];
     const psetTypes = [];
     for (const [type, ids] of step.byType) {
-      if (!ids.length || !ids.slice(0, 3).every((id) => step.isRooted(id))) continue;
+      if (!ids.length) continue;
+      if (!ids.slice(0, 3).every((id) => step.isRooted(id))) {
+        // Resource entities (geometry, units, materials …) are not IfcRoot objects. Materials,
+        // classifications and documents are promoted to nodes below when they are referenced.
+        if (type.startsWith("IFCREL") || /^IFC(WALL|SLAB|DOOR|WINDOW|SPACE|BEAM|COLUMN)/.test(type)) conversion.skippedTypes.push({ type: S.canonical(type), count: ids.length, reason: "expected an IfcRoot GlobalId as first attribute; instances skipped" });
+        continue;
+      }
       if (type.startsWith("IFCREL")) relTypes.push(type);
       else if (PSET_TYPES.has(type) || /PROPERTIES$/.test(type)) psetTypes.push(type);
-      else if (/TEMPLATE$/.test(type)) continue;
+      else if (/TEMPLATE$/.test(type)) conversion.skippedTypes.push({ type: S.canonical(type), count: ids.length, reason: "property templates are not converted" });
       else rootTypes.push(type);
     }
 
@@ -458,6 +535,34 @@
           n.refElevation = typeof a[11] === "number" ? a[11] : null;
         }
         if (cls === "IfcDistributionPort") n.flowDirection = str(a[7]);
+        if (S.isA(cls, "IfcDoor") || S.isA(cls, "IfcWindow")) {
+          if (typeof a[8] === "number") n.overallHeight = a[8];
+          if (typeof a[9] === "number") n.overallWidth = a[9];
+        }
+        if (cls === "IfcTask") {
+          // IFC2x3: TaskId(5) Status(6) WorkMethod(7) IsMilestone(8) Priority(9)
+          // IFC4  : Identification(5) LongDescription(6) Status(7) WorkMethod(8) IsMilestone(9) Priority(10) TaskTime(11) PredefinedType(12)
+          const o = isLegacy ? 0 : 1;
+          n.taskId = str(a[5]);
+          n.status = str(a[6 + o]);
+          n.workMethod = str(a[7 + o]);
+          if (a[8 + o] instanceof Enum) n.isMilestone = a[8 + o].v === "T";
+          if (!isLegacy && refId(a[11])) {
+            const tt = step.args(refId(a[11]));
+            n.scheduleDuration = str(tt[4]);
+            n.scheduleStart = str(tt[5]);
+            n.scheduleFinish = str(tt[6]);
+            n.actualStart = str(tt[16]);
+            n.actualFinish = str(tt[17]);
+          }
+        }
+        if (cls === "IfcWorkSchedule" || cls === "IfcWorkPlan") {
+          n.taskId = str(a[5]);
+          if (!isLegacy) {
+            n.scheduleStart = str(a[11]);
+            n.scheduleFinish = str(a[12]);
+          }
+        }
         // PredefinedType
         let pt = idx("PredefinedType");
         if (cls === "IfcSpace" && isLegacy) pt = -1;
@@ -522,6 +627,17 @@
     await progress(0.35, "Resolving property sets");
 
     // ── Property & quantity sets ──
+    const mk = (pid, name, value, datatype, u, quantity) => {
+      const r = { name, value, datatype, unit: u?.symbol || "", stepId: pid };
+      if (u) {
+        r.unitSource = u.source;
+        if (u.qudt) r.unitQudt = u.qudt;
+        if (u.type) r.unitType = u.type;
+        if (u.scale != null) r.unitScale = u.scale;
+      }
+      if (quantity) r.quantity = true;
+      return r;
+    };
     const resolveProp = (pid, prefix = "") => {
       const t = step.type(pid);
       const a = step.args(pid);
@@ -530,11 +646,11 @@
         case "IFCPROPERTYSINGLEVALUE": {
           const v = a[2];
           const pv = plain(v);
-          return [{ name, value: pv.value, datatype: v instanceof Typed ? S.canonical(v.type) : pv.datatype, unit: unitFor(a[3], v instanceof Typed ? v.type : null) }];
+          return [mk(pid, name, pv.value, v instanceof Typed ? S.canonical(v.type) : pv.datatype, unitFor(a[3], v instanceof Typed ? v.type : null))];
         }
         case "IFCPROPERTYENUMERATEDVALUE": {
           const vals = (Array.isArray(a[2]) ? a[2] : []).map((x) => plain(x).value);
-          return [{ name, value: vals.join(", "), datatype: "IfcPropertyEnumeratedValue" }];
+          return [mk(pid, name, vals.join(", "), "IfcPropertyEnumeratedValue")];
         }
         case "IFCPROPERTYBOUNDEDVALUE": {
           const up = plain(a[2]).value;
@@ -543,22 +659,22 @@
           const unitT = a[2] instanceof Typed ? a[2].type : a[3] instanceof Typed ? a[3].type : null;
           let val = `${lo ?? "–∞"} … ${up ?? "+∞"}`;
           if (sp != null) val += ` (set point ${sp})`;
-          return [{ name, value: val, datatype: "IfcPropertyBoundedValue", unit: unitFor(a[4], unitT) }];
+          return [mk(pid, name, val, "IfcPropertyBoundedValue", unitFor(a[4], unitT))];
         }
         case "IFCPROPERTYLISTVALUE": {
           const vals = (Array.isArray(a[2]) ? a[2] : []).map((x) => plain(x).value);
-          return [{ name, value: vals.join(", "), datatype: "IfcPropertyListValue", unit: unitFor(a[3], a[2]?.[0]?.type) }];
+          return [mk(pid, name, vals.join(", "), "IfcPropertyListValue", unitFor(a[3], a[2]?.[0]?.type))];
         }
         case "IFCPROPERTYTABLEVALUE": {
           const rows = Array.isArray(a[2]) ? a[2].length : 0;
-          return [{ name, value: `(table · ${rows} rows)`, datatype: "IfcPropertyTableValue" }];
+          return [mk(pid, name, `(table · ${rows} rows)`, "IfcPropertyTableValue")];
         }
         case "IFCPROPERTYREFERENCEVALUE": {
           const r = refId(a[3]);
           let label = r ? S.canonical(step.type(r)) + " #" + r : "";
           if (r && step.isRooted(r)) label = str(step.args(r)[2]) || label;
           else if (r) label = str(step.args(r)[0]) || label;
-          return [{ name, value: label, datatype: "IfcPropertyReferenceValue" }];
+          return [mk(pid, name, label, "IfcPropertyReferenceValue")];
         }
         case "IFCCOMPLEXPROPERTY": {
           const out = [];
@@ -573,7 +689,7 @@
         case "IFCQUANTITYCOUNT":
         case "IFCQUANTITYNUMBER": {
           const v = typeof a[3] === "number" ? a[3] : plain(a[3]).value;
-          return [{ name, value: v, datatype: S.canonical(t), unit: t === "IFCQUANTITYCOUNT" ? "" : unitFor(a[2], t) }];
+          return [mk(pid, name, v, S.canonical(t), t === "IFCQUANTITYCOUNT" || t === "IFCQUANTITYNUMBER" ? null : unitFor(a[2], t), true)];
         }
         case "IFCPHYSICALCOMPLEXQUANTITY": {
           const out = [];
@@ -701,7 +817,7 @@
       if (src && depth < 10) {
         const parent = ensureClassRef(src, depth + 1);
         if (parent) {
-          m.addEdge(key, parent, "inSystem");
+          m.addEdge(key, parent, "inSystem", { origin: "explicit", verification: "source-asserted", sourceAttribute: "IfcClassificationReference.ReferencedSource" });
           const pn = m.nodes.get(parent);
           m.nodes.get(key).scheme = pn.kind === "ClassSystem" ? pn.label : pn.scheme;
         }
@@ -725,9 +841,13 @@
     let relDone = 0;
     const totalRel = relTypes.reduce((s, t) => s + step.ofType(t).length, 0) || 1;
     for (const type of relTypes) {
-      if (SKIP_REL.has(type)) continue;
+      if (SKIP_REL.has(type)) {
+        conversion.skippedRelTypes.push({ type: S.canonical(type), count: step.ofType(type).length, reason: "not represented in the graph (declarations, templates, constraints, approvals, library and profile associations)" });
+        continue;
+      }
       const relCls = S.canonical(type);
       let spec = S.REL[type];
+      if (!spec) conversion.genericRelTypes.push({ type: relCls, count: step.ofType(type).length });
       for (const id of step.ofType(type)) {
         const a = step.args(id);
         relStats[relCls] = (relStats[relCls] || 0) + 1;
@@ -740,12 +860,12 @@
             if (a[k] instanceof Ref && si < 0) si = k;
             else if (Array.isArray(a[k]) && a[k].some((x) => x instanceof Ref) && di < 0) di = k;
           }
-          if (si < 0 || di < 0) continue;
+          if (si < 0 || di < 0) { conversion.notes.push(`${relCls} #${id}: no relating / related references found; skipped.`); continue; }
           sp = { src: si, dst: di, pred: "related" };
         }
         const srcs = refIds(a[sp.src]);
         const dsts = refIds(a[sp.dst]);
-        const prov = { rel: relCls, relId: id };
+        const prov = { rel: relCls, relId: id, relGuid: str(a[0]), origin: "explicit", verification: "source-asserted" };
 
         if (type === "IFCRELDEFINESBYPROPERTIES") {
           for (const d of dsts) {
@@ -795,6 +915,12 @@
         if (sp.special === "boundary") {
           attrs.physical = str(a[7]);
           attrs.side = str(a[8]);
+          if (type === "IFCRELSPACEBOUNDARY2NDLEVEL") attrs.level = 2;
+          else if (type === "IFCRELSPACEBOUNDARY1STLEVEL") attrs.level = 1;
+        } else if (type === "IFCRELSEQUENCE") {
+          attrs.sequenceType = str(a[7]);
+          const lag = refId(a[6]);
+          if (lag) attrs.timeLag = KG.Step.display(step.args(lag)[3]);
         } else if (sp.special === "path") {
           attrs.relatingConnection = str(a[10]);
           attrs.relatedConnection = str(a[9]);
@@ -804,20 +930,57 @@
             let pred = sp.pred;
             if (pred === "nests" && m.nodes.get("#" + d)?.kind === "Port") pred = "hasPort";
             m.addEdge("#" + s, "#" + d, pred, attrs);
-            if (sp.special === "boundary") boundaries.push({ space: "#" + s, element: "#" + d, side: attrs.side, physical: attrs.physical });
+            if (sp.special === "boundary") boundaries.push({ relId: id, space: "#" + s, element: "#" + d, side: attrs.side, physical: attrs.physical, conn: refId(a[6]), corresponding: type === "IFCRELSPACEBOUNDARY2NDLEVEL" ? refId(a[10]) : null, parent: type === "IFCRELSPACEBOUNDARY2NDLEVEL" ? refId(a[9]) : null });
           }
         }
         if (++relDone % 20000 === 0) await progress(0.5 + 0.3 * (relDone / totalRel), `Linked ${relDone.toLocaleString()} relationships`);
       }
     }
     m.meta.relationships = relStats;
-    await progress(0.82, "Running inference rules");
+
+    // ── Material properties (density, thermal …): IFC4 IfcMaterialProperties; IFC2x3 typed subtypes ──
+    const MAT2X3 = {
+      IFCGENERALMATERIALPROPERTIES: ["MolecularWeight", "Porosity", "MassDensity"],
+      IFCMECHANICALMATERIALPROPERTIES: ["DynamicViscosity", "YoungModulus", "ShearModulus", "PoissonRatio", "ThermalExpansionCoefficient"],
+      IFCTHERMALMATERIALPROPERTIES: ["SpecificHeatCapacity", "BoilingPoint", "FreezingPoint", "ThermalConductivity"],
+    };
+    for (const id of step.ofType("IFCMATERIALPROPERTIES")) {
+      const a = step.args(id);
+      const mid = refId(a[3]);
+      if (!mid || !m.nodes.has("#" + mid)) continue;
+      const props = refIds(a[2]).flatMap((p) => resolveProp(p));
+      m.psets.set(id, { id, name: str(a[0]) || "MaterialProperties", kind: "P", props, material: true });
+      m.nodes.get("#" + mid).psetIds.push(id);
+    }
+    for (const [type, names] of Object.entries(MAT2X3)) {
+      for (const id of step.ofType(type)) {
+        const a = step.args(id);
+        const mid = refId(a[0]);
+        if (!mid || !m.nodes.has("#" + mid)) continue;
+        const props = [];
+        names.forEach((nm, i) => {
+          const v = a[i + 1];
+          if (v == null) return;
+          const pv = plain(v);
+          props.push(mk(id, nm, pv.value, v instanceof Typed ? S.canonical(v.type) : pv.datatype, nm === "MassDensity" ? unitFor(null, "IFCMASSDENSITYMEASURE") : null));
+        });
+        m.psets.set(id, { id, name: S.canonical(type).replace(/^Ifc/, ""), kind: "P", props, material: true });
+        m.nodes.get("#" + mid).psetIds.push(id);
+      }
+    }
+    for (const n of m.nodes.values()) {
+      if (n.kind !== "Material") continue;
+      for (const ps of m.propertySets(n)) for (const p of ps.props) if (/^MassDensity$/i.test(p.name) && typeof p.value === "number") n.massDensity = { value: p.value, unit: p.unit, scale: p.unitScale ?? null, source: ps.name };
+    }
+    await progress(0.82, "Running enrichment rules");
 
     m.buildIndex();
-    infer(m, boundaries);
+    m.boundaries = boundaries;
+    m.rawProvider = (n) => (n.ifcId != null ? step.line(n.ifcId) : "");
+    if (KG.Enrich) KG.Enrich.run(m, opts.enrich);
+    else infer(m, boundaries);
 
     // Providers for inspector
-    m.rawProvider = (n) => (n.ifcId != null ? step.line(n.ifcId) : "");
     m.attrProvider = (n) => {
       if (n.ifcId == null) return [];
       const a = step.args(n.ifcId);
@@ -828,6 +991,7 @@
     await progress(0.9, "Computing catalogs");
     m.finalize();
     m.meta.unresolved = m.unresolved;
+    if (KG.Enrich) KG.Enrich.deriveMass(m);
     step.cache.clear();
     await progress(1, "Done");
     return m;

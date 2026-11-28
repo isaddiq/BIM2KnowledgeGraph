@@ -19,6 +19,8 @@
     { id: "materials", title: "Materials", desc: "Material usage across element classes or individual elements.", layout: "force" },
     { id: "properties", title: "Information structure", desc: "Which classes carry which property sets and properties (information requirements).", layout: "force" },
     { id: "schema", title: "Schema meta-graph", desc: "Class-level summary — relationships aggregated between IFC classes.", layout: "force" },
+    { id: "process", title: "Construction process", desc: "IfcTask, work schedules and plans, task sequences (IfcRelSequence), assigned products and resources.", layout: "tree-lr" },
+    { id: "navigation", title: "Robot navigation", desc: "Spaces and transitions (doors, stairs, ramps, lifts) assessed against the robot constraints: accessible, not accessible or unknown.", layout: "force" },
     { id: "subgraph", title: "Focused subgraph", desc: "Query result, path or neighbourhood exploration.", layout: "force", hidden: true },
   ];
 
@@ -26,6 +28,12 @@
 
   function passes(n, s) {
     if (s.hidden && s.hidden.has(n.id)) return false;
+    if (s.ontology && n.kind !== "Project") {
+      const V = KG.Vocab;
+      const f = { bot: V.botClass, brick: V.brickClass, beo: V.beoClass, s4bldg: V.s4bldgClass }[s.ontology.replace(/^!/, "")];
+      const mapped = !!(f && f(n));
+      if (s.ontology.startsWith("!") ? mapped : !mapped) return false;
+    }
     if (ELEMENTISH.has(n.kind)) {
       if (s.domains && !s.domains.has(n.domain)) return false;
       if (s.classes && !s.classes.has(n.cls)) return false;
@@ -196,7 +204,7 @@
       members.forEach((n) => include.add(n.id));
     }
     for (const e of model.edges) {
-      if (e.pred === "feeds" || e.pred === "controlledBy") {
+      if (e.pred === "feeds" || e.pred === "controlledBy" || e.pred === "connectedViaPorts") {
         const a = model.nodes.get(e.s);
         const b = model.nodes.get(e.t);
         if (passes(a, s) && passes(b, s)) { include.add(e.s); include.add(e.t); }
@@ -208,10 +216,12 @@
     if (s.showPorts) {
       for (const id of [...include]) for (const e of model.outE(id, "hasPort")) include.add(e.t);
     }
-    const preds = new Set(["memberOf", "feeds", "controlledBy", "serves", "connectedTo", ...(s.showPorts ? ["hasPort", "portConnectedTo"] : [])]);
+    const preds = new Set(["memberOf", "feeds", "connectedViaPorts", "controlledBy", "serves", "connectedTo", ...(s.showPorts ? ["hasPort", "portConnectedTo"] : [])]);
     const links = model.edges.filter((e) => preds.has(e.pred) && include.has(e.s) && include.has(e.t)).map((e) => rl(e, { flow: e.pred === "feeds" || e.pred === "portConnectedTo" }));
     if (!include.size) notes.push("No IfcSystem / IfcDistributionSystem assignments or port connections (IfcRelConnectsPorts) were found in this model.");
-    const feeds = links.filter((l) => l.pred === "feeds").length;
+    const feeds = links.filter((l) => l.pred === "feeds" || l.pred === "connectedViaPorts").length;
+    const undirected = links.filter((l) => l.pred === "connectedViaPorts").length;
+    if (undirected) notes.push(`${undirected.toLocaleString()} port connections have no stated or consistent FlowDirection, so they are shown as undirected “connected via ports”, not as flow.`);
     if (include.size && !feeds) notes.push("No port-to-port connectivity found — only system membership is shown. Export with IfcDistributionPort + IfcRelConnectsPorts to obtain flow topology.");
     return { nodes: [...include].map((id) => rn(model.nodes.get(id))), links };
   }
@@ -242,8 +252,10 @@
   function lensSpaces(model, s, notes) {
     const include = new Set();
     for (const n of model.nodes.values()) if ((n.cls === "IfcSpace" || n.kind === "Exterior") && passes(n, s)) include.add(n.id);
-    const preds = new Set(["adjacentTo", "accessTo"]);
+    const preds = new Set(["adjacentTo", "accessTo", ...(s.showCandidates !== false ? ["sharesBoundaryElement"] : [])]);
     const links = model.edges.filter((e) => preds.has(e.pred) && include.has(e.s) && include.has(e.t)).map((e) => rl(e));
+    const cand = links.filter((l) => l.pred === "sharesBoundaryElement").length;
+    if (cand) notes.push(`${cand.toLocaleString()} space pairs share a bounding element but have no boundary geometry or CorrespondingBoundary to confirm adjacency. They are shown dashed as unverified candidates (rule R-SB-SHARED).`);
     if (s.showZones) {
       for (const e of model.edges) {
         if (e.pred === "memberOf" && include.has(e.s) && model.nodes.get(e.t)?.kind === "Zone") {
@@ -492,6 +504,43 @@
     return { nodes, links };
   }
 
+  function lensProcess(model, s, notes) {
+    const include = new Set();
+    for (const n of model.nodes.values()) if (["Process", "Control", "Resource", "Actor"].includes(n.kind) && !s.hidden?.has(n.id)) include.add(n.id);
+    const preds = new Set(["precedes", "operatesOn", "controls", "resourceFor", "responsibleFor", "nests", "hasAssignment"]);
+    const links = [];
+    for (const e of model.edges) {
+      if (!preds.has(e.pred)) continue;
+      if (!include.has(e.s) && !include.has(e.t)) continue;
+      const other = model.nodes.get(include.has(e.s) ? e.t : e.s);
+      if (other && !include.has(other.id)) {
+        if (!passes(other, s)) continue;
+        include.add(other.id);
+      }
+      links.push(rl(e));
+    }
+    const tasks = [...include].filter((id) => model.nodes.get(id)?.cls === "IfcTask").length;
+    if (!tasks) notes.push("This model contains no IfcTask, IfcWorkSchedule or IfcRelSequence data, so no construction process graph can be built. 4D data has to be authored in a scheduling tool and exported to IFC (or linked as an external dataset); BIM2KnowledgeGraph does not invent tasks.");
+    else notes.push(`${tasks} tasks, ${links.filter((l) => l.pred === "precedes").length} sequence relations (IfcRelSequence).`);
+    return { nodes: [...include].map((id) => rn(model.nodes.get(id))), links };
+  }
+
+  function lensNavigation(model, s, notes) {
+    const nav = KG.Profiles.navigation(model, s.robot);
+    const include = new Set();
+    const links = [];
+    for (const t of nav.transitions) {
+      const a = model.nodes.get(t.from), b = model.nodes.get(t.to);
+      if (!a || !b || !passes(a, s) || !passes(b, s)) continue;
+      include.add(t.from);
+      include.add(t.to);
+      links.push({ source: t.from, target: t.to, pred: "navigableTo", cat: "Navigation", inferred: true, nav: t.edge.attrs, navState: t.state, weight: 1 });
+    }
+    if (!links.length) notes.push("No transitions found. Navigation needs space boundaries of doors, stairs, ramps or lifts (IfcRelSpaceBoundary), which this model does not provide.");
+    else notes.push(`Transitions for the configured robot: ${nav.counts.accessible} accessible, ${nav.counts["not-accessible"]} not accessible, ${nav.counts.unknown} unknown (missing dimensions). Colour = assessment; inspect an edge for the reasons.`);
+    return { nodes: [...include].map((id) => rn(model.nodes.get(id))), links };
+  }
+
   function lensSubgraph(model, s, notes) {
     const ids = s.subgraph?.ids || new Set();
     const nodes = [];
@@ -570,11 +619,13 @@
       case "properties": g = lensProperties(model, s, notes); break;
       case "schema": g = lensSchema(model, s, notes); break;
       case "subgraph": g = lensSubgraph(model, s, notes); break;
+      case "process": g = lensProcess(model, s, notes); break;
+      case "navigation": g = lensNavigation(model, s, notes); break;
       default: g = lensKG(model, s, notes);
     }
 
     // Abstraction: collapse instances into class groups
-    const collapsible = !["types", "materials", "properties", "schema", "subgraph", "breakdown"].includes(lens);
+    const collapsible = !["types", "materials", "properties", "schema", "subgraph", "breakdown", "process", "navigation"].includes(lens);
     const elemCount = g.nodes.filter((n) => ELEMENTISH.has(n.kind)).length;
     let detail = s.detail;
     if (collapsible && detail === "auto") detail = g.nodes.length > s.maxNodes ? (lens === "spatial" ? "class-parent" : "class-storey") : "instances";

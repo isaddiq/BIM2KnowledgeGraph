@@ -1,0 +1,468 @@
+@prefix b2kg: <https://isaddiq.github.io/BIM2KG/ontology#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<https://isaddiq.github.io/BIM2KG/ontology> a owl:Ontology ;
+    rdfs:label "BIM2KnowledgeGraph vocabulary"@en ;
+    owl:versionInfo "2.0.0" ;
+    dcterms:description "Terms used by BIM2KnowledgeGraph exports for IFC identity, extracted relationships, derived relationships and their provenance. External ontologies (BOT, ifcOWL, BEO, Brick, QUDT, PROV-O …) are used alongside, not redefined."@en .
+
+b2kg:Project a owl:Class ;
+    rdfs:label "Project"@en ;
+    rdfs:comment "An IfcProject or IfcProjectLibrary (context)."@en .
+b2kg:SpatialElement a owl:Class ;
+    rdfs:label "SpatialElement"@en ;
+    rdfs:comment "An IfcSpatialElement (site, building, storey, space, spatial zone …)."@en .
+b2kg:Element a owl:Class ;
+    rdfs:label "Element"@en ;
+    rdfs:comment "An IfcElement or other IfcProduct occurrence."@en .
+b2kg:Model a owl:Class ;
+    rdfs:label "Model"@en ;
+    rdfs:comment "An IFC source model (one file) as loaded by the converter."@en .
+b2kg:PropertySet a owl:Class ;
+    rdfs:label "PropertySet"@en ;
+    rdfs:comment "An IfcPropertySet or IfcElementQuantity attached to an object."@en .
+b2kg:Property a owl:Class ;
+    rdfs:label "Property"@en ;
+    rdfs:comment "One property or quantity of a property set (level-0 graphs only)."@en .
+b2kg:Material a owl:Class ;
+    rdfs:label "Material"@en ;
+    rdfs:comment "An IfcMaterial."@en .
+b2kg:ClassificationReference a owl:Class ;
+    rdfs:label "ClassificationReference"@en ;
+    rdfs:comment "An IfcClassificationReference."@en .
+b2kg:ClassificationSystem a owl:Class ;
+    rdfs:label "ClassificationSystem"@en ;
+    rdfs:comment "An IfcClassification (classification system or edition)."@en .
+b2kg:Document a owl:Class ;
+    rdfs:label "Document"@en ;
+    rdfs:comment "An IfcDocumentReference or IfcDocumentInformation."@en .
+b2kg:Port a owl:Class ;
+    rdfs:label "Port"@en ;
+    rdfs:comment "An IfcDistributionPort."@en .
+b2kg:Opening a owl:Class ;
+    rdfs:label "Opening"@en ;
+    rdfs:comment "An IfcFeatureElementSubtraction (e.g. IfcOpeningElement)."@en .
+b2kg:TypeObject a owl:Class ;
+    rdfs:label "TypeObject"@en ;
+    rdfs:comment "An IfcTypeObject."@en .
+b2kg:SystemGroup a owl:Class ;
+    rdfs:label "SystemGroup"@en ;
+    rdfs:comment "An IfcSystem, IfcZone or IfcGroup."@en .
+b2kg:Process a owl:Class ;
+    rdfs:label "Process"@en ;
+    rdfs:comment "An IfcProcess (task, event, procedure)."@en .
+b2kg:Control a owl:Class ;
+    rdfs:label "Control"@en ;
+    rdfs:comment "An IfcControl (work schedule, work plan, cost item …)."@en .
+b2kg:Resource a owl:Class ;
+    rdfs:label "Resource"@en ;
+    rdfs:comment "An IfcResource (construction resource)."@en .
+b2kg:Actor a owl:Class ;
+    rdfs:label "Actor"@en ;
+    rdfs:comment "An IfcActor."@en .
+b2kg:RelationshipInstance a owl:Class ;
+    rdfs:label "RelationshipInstance"@en ;
+    rdfs:comment "An objectified IFC relationship (IfcRel… instance) from which graph statements were extracted."@en .
+b2kg:NavigationEdge a owl:Class ;
+    rdfs:label "NavigationEdge"@en ;
+    rdfs:comment "A robot-navigation transition between two spaces with its accessibility assessment."@en .
+b2kg:Exterior a owl:Class ;
+    rdfs:label "Exterior"@en ;
+    rdfs:comment "The building exterior, introduced to represent external doors (virtual node, not in IFC)."@en .
+
+b2kg:globalId a owl:DatatypeProperty ;
+    rdfs:label "globalId"@en ;
+    rdfs:comment "IFC GlobalId (IfcRoot.GlobalId) of the source object."@en ;
+    rdfs:range xsd:string .
+b2kg:stepId a owl:DatatypeProperty ;
+    rdfs:label "stepId"@en ;
+    rdfs:comment "STEP instance number (#id) of the source object, unique within the source file."@en ;
+    rdfs:range xsd:integer .
+b2kg:ifcClass a owl:DatatypeProperty ;
+    rdfs:label "ifcClass"@en ;
+    rdfs:comment "Canonical IFC entity name of the source object."@en ;
+    rdfs:range xsd:string .
+b2kg:kind a owl:DatatypeProperty ;
+    rdfs:label "kind"@en ;
+    rdfs:comment "Semantic role of the node assigned by the converter (Element, Spatial, Type …)."@en ;
+    rdfs:range xsd:string .
+b2kg:discipline a owl:DatatypeProperty ;
+    rdfs:label "discipline"@en ;
+    rdfs:comment "Discipline assigned by the converter's classification rules (see b2kg:disciplineReason)."@en ;
+    rdfs:range xsd:string .
+b2kg:disciplineReason a owl:DatatypeProperty ;
+    rdfs:label "disciplineReason"@en ;
+    rdfs:comment "Rule that assigned b2kg:discipline."@en ;
+    rdfs:range xsd:string .
+b2kg:predefinedType a owl:DatatypeProperty ;
+    rdfs:label "predefinedType"@en ;
+    rdfs:comment "IFC PredefinedType enumeration value."@en ;
+    rdfs:range xsd:string .
+b2kg:objectType a owl:DatatypeProperty ;
+    rdfs:label "objectType"@en ;
+    rdfs:comment "IfcObject.ObjectType."@en ;
+    rdfs:range xsd:string .
+b2kg:tag a owl:DatatypeProperty ;
+    rdfs:label "tag"@en ;
+    rdfs:comment "IfcElement.Tag."@en ;
+    rdfs:range xsd:string .
+b2kg:longName a owl:DatatypeProperty ;
+    rdfs:label "longName"@en ;
+    rdfs:comment "LongName attribute of spatial elements."@en ;
+    rdfs:range xsd:string .
+b2kg:description a owl:DatatypeProperty ;
+    rdfs:label "description"@en ;
+    rdfs:comment "IfcRoot.Description."@en ;
+    rdfs:range xsd:string .
+b2kg:elevation a owl:DatatypeProperty ;
+    rdfs:label "elevation"@en ;
+    rdfs:comment "IfcBuildingStorey.Elevation in the model length unit (see b2kg:lengthUnit)."@en ;
+    rdfs:range xsd:double .
+b2kg:overallWidth a owl:DatatypeProperty ;
+    rdfs:label "overallWidth"@en ;
+    rdfs:comment "IfcDoor / IfcWindow OverallWidth in the model length unit."@en ;
+    rdfs:range xsd:double .
+b2kg:overallHeight a owl:DatatypeProperty ;
+    rdfs:label "overallHeight"@en ;
+    rdfs:comment "IfcDoor / IfcWindow OverallHeight in the model length unit."@en ;
+    rdfs:range xsd:double .
+b2kg:presentationLayer a owl:DatatypeProperty ;
+    rdfs:label "presentationLayer"@en ;
+    rdfs:comment "Name of the IfcPresentationLayerAssignment of the object's shape."@en ;
+    rdfs:range xsd:string .
+b2kg:sourceModel a owl:ObjectProperty ;
+    rdfs:label "sourceModel"@en ;
+    rdfs:comment "Source model (b2kg:Model) the node was extracted from."@en .
+b2kg:sha256 a owl:DatatypeProperty ;
+    rdfs:label "sha256"@en ;
+    rdfs:comment "SHA-256 of the source file bytes (hex)."@en ;
+    rdfs:range xsd:string .
+b2kg:ifcSchema a owl:DatatypeProperty ;
+    rdfs:label "ifcSchema"@en ;
+    rdfs:comment "IFC schema identifier from FILE_SCHEMA."@en ;
+    rdfs:range xsd:string .
+b2kg:lengthUnit a owl:DatatypeProperty ;
+    rdfs:label "lengthUnit"@en ;
+    rdfs:comment "Project length unit symbol."@en ;
+    rdfs:range xsd:string .
+b2kg:converterVersion a owl:DatatypeProperty ;
+    rdfs:label "converterVersion"@en ;
+    rdfs:comment "Version of the BIM2KnowledgeGraph converter."@en ;
+    rdfs:range xsd:string .
+b2kg:mappingVersion a owl:DatatypeProperty ;
+    rdfs:label "mappingVersion"@en ;
+    rdfs:comment "Version of the mapping tables."@en ;
+    rdfs:range xsd:string .
+b2kg:graphProfile a owl:DatatypeProperty ;
+    rdfs:label "graphProfile"@en ;
+    rdfs:comment "Graph profile (resolution level) of an export."@en ;
+    rdfs:range xsd:string .
+b2kg:hasPropertySet a owl:ObjectProperty ;
+    rdfs:label "hasPropertySet"@en ;
+    rdfs:comment "Object → property set (IfcRelDefinesByProperties)."@en .
+b2kg:hasProperty a owl:ObjectProperty ;
+    rdfs:label "hasProperty"@en ;
+    rdfs:comment "Property set → property (level-0 graphs)."@en .
+b2kg:hasQuantity a owl:ObjectProperty ;
+    rdfs:label "hasQuantity"@en ;
+    rdfs:comment "Object → qudt:QuantityValue of one IFC quantity or measure-typed property."@en .
+b2kg:propertyName a owl:DatatypeProperty ;
+    rdfs:label "propertyName"@en ;
+    rdfs:comment "Name of an IFC property or quantity."@en ;
+    rdfs:range xsd:string .
+b2kg:propertySetName a owl:DatatypeProperty ;
+    rdfs:label "propertySetName"@en ;
+    rdfs:comment "Name of the property set a property or quantity belongs to."@en ;
+    rdfs:range xsd:string .
+b2kg:value a owl:ObjectProperty ;
+    rdfs:label "value"@en ;
+    rdfs:comment "Value of an IFC property (level-0 property nodes)."@en .
+b2kg:ifcValueType a owl:DatatypeProperty ;
+    rdfs:label "ifcValueType"@en ;
+    rdfs:comment "IFC measure / value type of a property value (e.g. IfcLengthMeasure)."@en ;
+    rdfs:range xsd:string .
+b2kg:unitSymbol a owl:DatatypeProperty ;
+    rdfs:label "unitSymbol"@en ;
+    rdfs:comment "Unit symbol as resolved from IFC."@en ;
+    rdfs:range xsd:string .
+b2kg:unitSource a owl:DatatypeProperty ;
+    rdfs:label "unitSource"@en ;
+    rdfs:comment "Where the unit came from: 'explicit' (on the property) or 'project-default' (IfcUnitAssignment)."@en ;
+    rdfs:range xsd:string .
+b2kg:inheritedFromType a owl:DatatypeProperty ;
+    rdfs:label "inheritedFromType"@en ;
+    rdfs:comment "True when a property set is inherited from the element's type object."@en ;
+    rdfs:range xsd:boolean .
+b2kg:aggregates a owl:ObjectProperty ;
+    rdfs:label "aggregates"@en ;
+    rdfs:comment "IfcRelAggregates: relating object → related object."@en .
+b2kg:nests a owl:ObjectProperty ;
+    rdfs:label "nests"@en ;
+    rdfs:comment "IfcRelNests: relating object → related object."@en .
+b2kg:contains a owl:ObjectProperty ;
+    rdfs:label "contains"@en ;
+    rdfs:comment "IfcRelContainedInSpatialStructure: spatial element → contained element."@en .
+b2kg:referencesElement a owl:ObjectProperty ;
+    rdfs:label "referencesElement"@en ;
+    rdfs:comment "IfcRelReferencedInSpatialStructure: spatial element → referenced element."@en .
+b2kg:isTypedBy a owl:ObjectProperty ;
+    rdfs:label "isTypedBy"@en ;
+    rdfs:comment "IfcRelDefinesByType: occurrence → type object."@en .
+b2kg:hasMaterial a owl:ObjectProperty ;
+    rdfs:label "hasMaterial"@en ;
+    rdfs:comment "IfcRelAssociatesMaterial: object → material (layers, constituents and profiles resolved)."@en .
+b2kg:hasClassification a owl:ObjectProperty ;
+    rdfs:label "hasClassification"@en ;
+    rdfs:comment "IfcRelAssociatesClassification: object → classification reference."@en .
+b2kg:inClassificationSystem a owl:ObjectProperty ;
+    rdfs:label "inClassificationSystem"@en ;
+    rdfs:comment "Classification reference → its source (parent reference or IfcClassification)."@en .
+b2kg:hasDocument a owl:ObjectProperty ;
+    rdfs:label "hasDocument"@en ;
+    rdfs:comment "IfcRelAssociatesDocument: object → document."@en .
+b2kg:memberOf a owl:ObjectProperty ;
+    rdfs:label "memberOf"@en ;
+    rdfs:comment "IfcRelAssignsToGroup: object → group / system / zone."@en .
+b2kg:servesBuilding a owl:ObjectProperty ;
+    rdfs:label "servesBuilding"@en ;
+    rdfs:comment "IfcRelServicesBuildings: system → served spatial element."@en .
+b2kg:connectedTo a owl:ObjectProperty ;
+    rdfs:label "connectedTo"@en ;
+    rdfs:comment "IfcRelConnectsElements (and subtypes): relating → related element."@en .
+b2kg:hasPort a owl:ObjectProperty ;
+    rdfs:label "hasPort"@en ;
+    rdfs:comment "Element → distribution port (IfcRelNests / IfcRelConnectsPortToElement)."@en .
+b2kg:portConnectedTo a owl:ObjectProperty ;
+    rdfs:label "portConnectedTo"@en ;
+    rdfs:comment "IfcRelConnectsPorts: relating port → related port."@en .
+b2kg:fills a owl:ObjectProperty ;
+    rdfs:label "fills"@en ;
+    rdfs:comment "IfcRelFillsElement: filling element → opening."@en .
+b2kg:hasOpening a owl:ObjectProperty ;
+    rdfs:label "hasOpening"@en ;
+    rdfs:comment "IfcRelVoidsElement: host element → opening."@en .
+b2kg:hasProjection a owl:ObjectProperty ;
+    rdfs:label "hasProjection"@en ;
+    rdfs:comment "IfcRelProjectsElement: element → projection."@en .
+b2kg:boundedBy a owl:ObjectProperty ;
+    rdfs:label "boundedBy"@en ;
+    rdfs:comment "IfcRelSpaceBoundary: space → bounding element."@en .
+b2kg:coveredBy a owl:ObjectProperty ;
+    rdfs:label "coveredBy"@en ;
+    rdfs:comment "IfcRelCoversBldgElements / IfcRelCoversSpaces: element or space → covering."@en .
+b2kg:controlledBy a owl:ObjectProperty ;
+    rdfs:label "controlledBy"@en ;
+    rdfs:comment "IfcRelFlowControlElements: flow element → control element (sensor, actuator, controller)."@en .
+b2kg:interferesWith a owl:ObjectProperty ;
+    rdfs:label "interferesWith"@en ;
+    rdfs:comment "IfcRelInterferesElements."@en .
+b2kg:hasAssignment a owl:ObjectProperty ;
+    rdfs:label "hasAssignment"@en ;
+    rdfs:comment "IfcRelAssignsToProduct: product → assigned object."@en .
+b2kg:operatesOn a owl:ObjectProperty ;
+    rdfs:label "operatesOn"@en ;
+    rdfs:comment "IfcRelAssignsToProcess: process → object it operates on."@en .
+b2kg:responsibleFor a owl:ObjectProperty ;
+    rdfs:label "responsibleFor"@en ;
+    rdfs:comment "IfcRelAssignsToActor: actor → object."@en .
+b2kg:controls a owl:ObjectProperty ;
+    rdfs:label "controls"@en ;
+    rdfs:comment "IfcRelAssignsToControl: control (e.g. work schedule) → controlled object."@en .
+b2kg:resourceFor a owl:ObjectProperty ;
+    rdfs:label "resourceFor"@en ;
+    rdfs:comment "IfcRelAssignsToResource: resource → object."@en .
+b2kg:precedes a owl:ObjectProperty ;
+    rdfs:label "precedes"@en ;
+    rdfs:comment "IfcRelSequence: relating process → related process."@en .
+b2kg:structurallyConnectedTo a owl:ObjectProperty ;
+    rdfs:label "structurallyConnectedTo"@en ;
+    rdfs:comment "IfcRelConnectsStructuralMember."@en .
+b2kg:hasStructuralActivity a owl:ObjectProperty ;
+    rdfs:label "hasStructuralActivity"@en ;
+    rdfs:comment "IfcRelConnectsStructuralActivity."@en .
+b2kg:adheredBy a owl:ObjectProperty ;
+    rdfs:label "adheredBy"@en ;
+    rdfs:comment "IfcRelAdheresToElement."@en .
+b2kg:positions a owl:ObjectProperty ;
+    rdfs:label "positions"@en ;
+    rdfs:comment "IfcRelPositions."@en .
+b2kg:relatedTo a owl:ObjectProperty ;
+    rdfs:label "relatedTo"@en ;
+    rdfs:comment "Generic objectified relationship of a class with no dedicated mapping (see b2kg:ifcRelClass)."@en .
+b2kg:hosts a owl:ObjectProperty ;
+    rdfs:label "hosts"@en ;
+    rdfs:comment "Derived: host element → filling element, composed from IfcRelVoidsElement ∘ IfcRelFillsElement."@en .
+b2kg:feeds a owl:ObjectProperty ;
+    rdfs:label "feeds"@en ;
+    rdfs:comment "Derived: upstream element → downstream element through connected ports whose FlowDirection states the direction."@en .
+b2kg:connectedViaPorts a owl:ObjectProperty ;
+    rdfs:label "connectedViaPorts"@en ;
+    rdfs:comment "Derived: two elements whose ports are connected (IfcRelConnectsPorts) but whose flow direction is not stated. Symmetric."@en .
+b2kg:adjacentTo a owl:ObjectProperty ;
+    rdfs:label "adjacentTo"@en ;
+    rdfs:comment "Derived: two spaces are adjacent (see the rule recorded in the provenance graph)."@en .
+b2kg:sharesBoundaryElement a owl:ObjectProperty ;
+    rdfs:label "sharesBoundaryElement"@en ;
+    rdfs:comment "Derived candidate: two spaces are bounded by the same element. Requires verification; it does not imply adjacency."@en .
+b2kg:accessTo a owl:ObjectProperty ;
+    rdfs:label "accessTo"@en ;
+    rdfs:comment "Derived: two spaces are connected by a door, stair, ramp or lift that bounds both."@en .
+b2kg:above a owl:ObjectProperty ;
+    rdfs:label "above"@en ;
+    rdfs:comment "Derived: storey A is above storey B (from IfcBuildingStorey.Elevation)."@en .
+b2kg:locatedIn a owl:ObjectProperty ;
+    rdfs:label "locatedIn"@en ;
+    rdfs:comment "Derived: element is located in a building / site through its storey containment chain."@en .
+b2kg:navigableTo a owl:ObjectProperty ;
+    rdfs:label "navigableTo"@en ;
+    rdfs:comment "Robot navigation: transition between two spaces (see b2kg:NavigationEdge)."@en .
+b2kg:touches a owl:ObjectProperty ;
+    rdfs:label "touches"@en ;
+    rdfs:comment "Geometric: triangulated geometries are within the contact tolerance but do not intersect."@en .
+b2kg:intersects a owl:ObjectProperty ;
+    rdfs:label "intersects"@en ;
+    rdfs:comment "Geometric: triangulated geometries intersect (triangle–triangle test)."@en .
+b2kg:near a owl:ObjectProperty ;
+    rdfs:label "near"@en ;
+    rdfs:comment "Geometric: minimum triangle distance is above the contact tolerance and below the proximity distance."@en .
+b2kg:origin a owl:DatatypeProperty ;
+    rdfs:label "origin"@en ;
+    rdfs:comment "How a statement was obtained: explicit, derived, geometric or candidate."@en ;
+    rdfs:range xsd:string .
+b2kg:ruleId a owl:DatatypeProperty ;
+    rdfs:label "ruleId"@en ;
+    rdfs:comment "Identifier of the rule that derived a statement."@en ;
+    rdfs:range xsd:string .
+b2kg:method a owl:DatatypeProperty ;
+    rdfs:label "method"@en ;
+    rdfs:comment "Human-readable description of the derivation method."@en ;
+    rdfs:range xsd:string .
+b2kg:parameters a owl:DatatypeProperty ;
+    rdfs:label "parameters"@en ;
+    rdfs:comment "JSON-encoded processing parameters of a derivation."@en ;
+    rdfs:range xsd:string .
+b2kg:verificationState a owl:DatatypeProperty ;
+    rdfs:label "verificationState"@en ;
+    rdfs:comment "Verification state: source-asserted, deterministic, geometric-tolerance or requires-verification."@en ;
+    rdfs:range xsd:string .
+b2kg:ifcRelClass a owl:DatatypeProperty ;
+    rdfs:label "ifcRelClass"@en ;
+    rdfs:comment "IFC relationship class a statement was extracted from."@en ;
+    rdfs:range xsd:string .
+b2kg:fromRelationship a owl:ObjectProperty ;
+    rdfs:label "fromRelationship"@en ;
+    rdfs:comment "Statement → objectified IFC relationship instance it was extracted from."@en .
+b2kg:fromAttribute a owl:DatatypeProperty ;
+    rdfs:label "fromAttribute"@en ;
+    rdfs:comment "IFC entity attribute a statement was extracted from when no objectified relationship exists (e.g. IfcClassificationReference.ReferencedSource)."@en ;
+    rdfs:range xsd:string .
+b2kg:viaElement a owl:ObjectProperty ;
+    rdfs:label "viaElement"@en ;
+    rdfs:comment "Element through which a derived relationship holds (door, wall, opening …)."@en .
+b2kg:accessibility a owl:DatatypeProperty ;
+    rdfs:label "accessibility"@en ;
+    rdfs:comment "Robot accessibility assessment: accessible, not-accessible or unknown."@en ;
+    rdfs:range xsd:string .
+b2kg:accessibilityReason a owl:DatatypeProperty ;
+    rdfs:label "accessibilityReason"@en ;
+    rdfs:comment "Why an accessibility assessment was made."@en ;
+    rdfs:range xsd:string .
+b2kg:clearWidth a owl:DatatypeProperty ;
+    rdfs:label "clearWidth"@en ;
+    rdfs:comment "Passage clear width in metres used for an assessment."@en ;
+    rdfs:range xsd:double .
+b2kg:elevationDifference a owl:DatatypeProperty ;
+    rdfs:label "elevationDifference"@en ;
+    rdfs:comment "Floor elevation difference in metres between two spaces."@en ;
+    rdfs:range xsd:double .
+b2kg:transitionType a owl:DatatypeProperty ;
+    rdfs:label "transitionType"@en ;
+    rdfs:comment "door, opening, stair, ramp, lift or boundary."@en ;
+    rdfs:range xsd:string .
+b2kg:taskIdentification a owl:DatatypeProperty ;
+    rdfs:label "taskIdentification"@en ;
+    rdfs:comment "IfcTask.Identification (IFC4) or TaskId (IFC2x3)."@en ;
+    rdfs:range xsd:string .
+b2kg:status a owl:DatatypeProperty ;
+    rdfs:label "status"@en ;
+    rdfs:comment "IfcTask.Status."@en ;
+    rdfs:range xsd:string .
+b2kg:isMilestone a owl:DatatypeProperty ;
+    rdfs:label "isMilestone"@en ;
+    rdfs:comment "IfcTask.IsMilestone."@en ;
+    rdfs:range xsd:boolean .
+b2kg:scheduleStart a owl:DatatypeProperty ;
+    rdfs:label "scheduleStart"@en ;
+    rdfs:comment "IfcTaskTime.ScheduleStart."@en ;
+    rdfs:range xsd:string .
+b2kg:scheduleFinish a owl:DatatypeProperty ;
+    rdfs:label "scheduleFinish"@en ;
+    rdfs:comment "IfcTaskTime.ScheduleFinish."@en ;
+    rdfs:range xsd:string .
+b2kg:scheduleDuration a owl:DatatypeProperty ;
+    rdfs:label "scheduleDuration"@en ;
+    rdfs:comment "IfcTaskTime.ScheduleDuration (ISO 8601 duration)."@en ;
+    rdfs:range xsd:string .
+b2kg:sequenceType a owl:DatatypeProperty ;
+    rdfs:label "sequenceType"@en ;
+    rdfs:comment "IfcRelSequence.SequenceType."@en ;
+    rdfs:range xsd:string .
+b2kg:massDensity a owl:DatatypeProperty ;
+    rdfs:label "massDensity"@en ;
+    rdfs:comment "Material mass density as given in the IFC material properties."@en ;
+    rdfs:range xsd:double .
+b2kg:derivedMass a owl:DatatypeProperty ;
+    rdfs:label "derivedMass"@en ;
+    rdfs:comment "Derived component mass = volume quantity × material mass density (single-material elements only)."@en ;
+    rdfs:range xsd:double .
+b2kg:externalSource a owl:DatatypeProperty ;
+    rdfs:label "externalSource"@en ;
+    rdfs:comment "Identifier of an attached operational dataset."@en ;
+    rdfs:range xsd:string .
+b2kg:layerIndex a owl:DatatypeProperty ;
+    rdfs:label "layerIndex"@en ;
+    rdfs:comment "Position of a material layer in its IfcMaterialLayerSet (1 = first)."@en ;
+    rdfs:range xsd:integer .
+b2kg:layerThickness a owl:DatatypeProperty ;
+    rdfs:label "layerThickness"@en ;
+    rdfs:comment "IfcMaterialLayer.LayerThickness in the model length unit."@en ;
+    rdfs:range xsd:double .
+b2kg:constituentFraction a owl:DatatypeProperty ;
+    rdfs:label "constituentFraction"@en ;
+    rdfs:comment "IfcMaterialConstituent.Fraction."@en ;
+    rdfs:range xsd:double .
+b2kg:constituentName a owl:DatatypeProperty ;
+    rdfs:label "constituentName"@en ;
+    rdfs:comment "IfcMaterialConstituent.Name."@en ;
+    rdfs:range xsd:string .
+b2kg:profileName a owl:DatatypeProperty ;
+    rdfs:label "profileName"@en ;
+    rdfs:comment "Profile name of an IfcMaterialProfile."@en ;
+    rdfs:range xsd:string .
+b2kg:materialSetName a owl:DatatypeProperty ;
+    rdfs:label "materialSetName"@en ;
+    rdfs:comment "Name of the material layer / constituent / profile set."@en ;
+    rdfs:range xsd:string .
+b2kg:clearHeight a owl:DatatypeProperty ;
+    rdfs:label "clearHeight"@en ;
+    rdfs:comment "Passage height in metres used for an assessment."@en ;
+    rdfs:range xsd:double .
+b2kg:isVertical a owl:DatatypeProperty ;
+    rdfs:label "isVertical"@en ;
+    rdfs:comment "True when a transition connects spaces on different storeys."@en ;
+    rdfs:range xsd:boolean .
+b2kg:timeLag a owl:DatatypeProperty ;
+    rdfs:label "timeLag"@en ;
+    rdfs:comment "IfcRelSequence.TimeLag value."@en ;
+    rdfs:range xsd:string .
+b2kg:reason a owl:DatatypeProperty ;
+    rdfs:label "reason"@en ;
+    rdfs:comment "Explanation attached to a derived or candidate statement."@en ;
+    rdfs:range xsd:string .
+b2kg:measuredValues a owl:DatatypeProperty ;
+    rdfs:label "measuredValues"@en ;
+    rdfs:comment "JSON-encoded measurements of a geometric test (overlap area, gap, angle)."@en ;
+    rdfs:range xsd:string .

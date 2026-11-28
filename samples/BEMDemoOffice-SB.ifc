@@ -5,7 +5,7 @@ FILE_NAME('/dev/null','2026-11-23T21:08:25+09:00',(''),(''),'IfcOpenShell 0.8.4'
 FILE_SCHEMA(('IFC4'));
 ENDSEC;
 DATA;
-#1=IFCPROJECT('28qvN1mJT0ARm3OWZMbNgh',$,'BIM2BEM reference model: BEM demo office',$,$,$,$,(#10),#5);
+#1=IFCPROJECT('28qvN1mJT0ARm3OWZMbNgh',$,'Reference model: BEM demo office',$,$,$,$,(#10),#5);
 #2=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
 #3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
 #4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);

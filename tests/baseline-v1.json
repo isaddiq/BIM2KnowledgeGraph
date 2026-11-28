@@ -1,0 +1,184 @@
+{
+ "sample-building.ifc": {
+  "counts": {
+   "nodes": 505,
+   "edges": 1553,
+   "elements": 233,
+   "spatial": 15,
+   "types": 30,
+   "psets": 142,
+   "properties": 53,
+   "inferred": 181
+  },
+  "pred": {
+   "accessTo": 11,
+   "adjacentTo": 48,
+   "aggregates": 15,
+   "boundedBy": 85,
+   "connectedTo": 41,
+   "contains": 232,
+   "controlledBy": 3,
+   "coveredBy": 10,
+   "feeds": 100,
+   "fills": 22,
+   "hasClassification": 97,
+   "hasDocument": 8,
+   "hasMaterial": 208,
+   "hasOpening": 22,
+   "hasPort": 168,
+   "hosts": 22,
+   "inSystem": 10,
+   "isTypedBy": 219,
+   "memberOf": 126,
+   "operatesOn": 1,
+   "portConnectedTo": 100,
+   "serves": 5
+  },
+  "kinds": {
+   "ClassSystem": 1,
+   "Classification": 10,
+   "Document": 1,
+   "Element": 233,
+   "Exterior": 1,
+   "Material": 15,
+   "Opening": 22,
+   "Port": 168,
+   "Process": 1,
+   "Project": 1,
+   "Spatial": 15,
+   "System": 5,
+   "Type": 30,
+   "Zone": 2
+  },
+  "unresolved": 0,
+  "health": 87,
+  "ttlBytes": 211825,
+  "timing": {
+   "indexMs": 2.7180999999999997,
+   "buildMs": 19.235400000000002
+  }
+ },
+ "BEMDemoOffice-SB.ifc": {
+  "counts": {
+   "nodes": 69,
+   "edges": 236,
+   "elements": 33,
+   "spatial": 12,
+   "types": 0,
+   "psets": 65,
+   "properties": 11,
+   "inferred": 44
+  },
+  "pred": {
+   "adjacentTo": 28,
+   "aggregates": 12,
+   "boundedBy": 64,
+   "contains": 33,
+   "fills": 16,
+   "hasMaterial": 51,
+   "hasOpening": 16,
+   "hosts": 16
+  },
+  "kinds": {
+   "Element": 33,
+   "Material": 7,
+   "Opening": 16,
+   "Project": 1,
+   "Spatial": 12
+  },
+  "unresolved": 0,
+  "health": 83,
+  "ttlBytes": 33268,
+  "timing": {
+   "indexMs": 2.0546000000000006,
+   "buildMs": 2.038799999999995
+  }
+ },
+ "LargeBuilding.ifc": {
+  "counts": {
+   "nodes": 233,
+   "edges": 748,
+   "elements": 115,
+   "spatial": 12,
+   "types": 27,
+   "psets": 1572,
+   "properties": 227,
+   "inferred": 60
+  },
+  "pred": {
+   "aggregates": 13,
+   "connectedTo": 24,
+   "contains": 114,
+   "fills": 60,
+   "hasClassification": 79,
+   "hasMaterial": 212,
+   "hasOpening": 60,
+   "hosts": 60,
+   "inSystem": 4,
+   "isTypedBy": 122
+  },
+  "kinds": {
+   "ClassSystem": 1,
+   "Classification": 4,
+   "Element": 115,
+   "Material": 13,
+   "Opening": 60,
+   "Project": 1,
+   "Spatial": 12,
+   "Type": 27
+  },
+  "unresolved": 0,
+  "health": 92,
+  "ttlBytes": 334082,
+  "timing": {
+   "indexMs": 21.9148,
+   "buildMs": 34.3918
+  }
+ },
+ "SeoulExchangeTower.ifc": {
+  "counts": {
+   "nodes": 13565,
+   "edges": 34636,
+   "elements": 5615,
+   "spatial": 115,
+   "types": 0,
+   "psets": 257,
+   "properties": 43,
+   "inferred": 5942
+  },
+  "pred": {
+   "accessTo": 97,
+   "adjacentTo": 1807,
+   "aggregates": 213,
+   "boundedBy": 1196,
+   "contains": 5517,
+   "feeds": 3676,
+   "fills": 362,
+   "hasMaterial": 6097,
+   "hasOpening": 430,
+   "hasPort": 7352,
+   "hosts": 362,
+   "memberOf": 3819,
+   "portConnectedTo": 3676,
+   "references": 7,
+   "serves": 25
+  },
+  "kinds": {
+   "Element": 5615,
+   "Exterior": 1,
+   "Material": 26,
+   "Opening": 430,
+   "Port": 7352,
+   "Project": 1,
+   "Spatial": 115,
+   "System": 25
+  },
+  "unresolved": 0,
+  "health": 84,
+  "ttlBytes": 5352216,
+  "timing": {
+   "indexMs": 29.7457,
+   "buildMs": 203.6731
+  }
+ }
+}

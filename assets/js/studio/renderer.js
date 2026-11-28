@@ -176,6 +176,8 @@
           self.hooks.onHover(n);
         })
         .onLinkHover((l) => self.hooks.onLinkHover && self.hooks.onLinkHover(l))
+        .onLinkClick((l, ev) => self.hooks.onLinkClick && self.hooks.onLinkClick(l, ev))
+        .linkHoverPrecision(6)
         .onBackgroundClick(() => self.hooks.onBackground())
         .onBackgroundRightClick(() => self.hooks.onBackground())
         .onNodeDragEnd((n) => {
@@ -211,7 +213,8 @@
     // ── styling hooks ──
     linkColor(l, alpha) {
       const dark = this.theme() === "dark";
-      const base = l._c || (dark ? "#64748b" : "#94a3b8");
+      const NAV = { accessible: "#16a34a", "not-accessible": "#dc2626", unknown: "#f59e0b" };
+      const base = (l.navState && NAV[l.navState]) || l._c || (dark ? "#64748b" : "#94a3b8");
       if (this.hl.active) {
         if (this.hl.links.has(l)) return rgba(base, alpha ?? 0.95);
         return rgba(base, 0.05);
@@ -336,7 +339,7 @@
       // pre-compute part of the layout so the first paint is already organised
       const n = graph.nodes.length;
       const warm = n <= 600 ? 160 : n <= 2000 ? 70 : n <= 5000 ? 25 : 0;
-      const fixed = ["radial", "tree-td", "tree-lr", "circular"].includes(this.style.layout);
+      const fixed = ["radial", "tree-td", "tree-lr", "circular", "grid"].includes(this.style.layout);
       (this.mode === "2d" ? this.fg : this.fg3)?.warmupTicks(fixed ? 0 : warm);
       if (this.mode === "2d") {
         this.fg.graphData(graph);
@@ -423,6 +426,15 @@
         const g = n > 2000 ? 0.03 : 0.06;
         fg.d3Force("x", d3.forceX(0).strength(g));
         fg.d3Force("y", d3.forceY(0).strength(g));
+      } else if (layout === "grid") {
+        const sorted = nodes.slice().sort((a, b) => String(this.hooks.groupOf(a)).localeCompare(String(this.hooks.groupOf(b))) || (a.label || "").localeCompare(b.label || ""));
+        const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+        const gap = 34;
+        sorted.forEach((d, i) => {
+          d.fx = (i % cols - cols / 2) * gap;
+          d.fy = (Math.floor(i / cols) - n / cols / 2) * gap;
+          if (this.mode === "3d") d.fz = 0;
+        });
       } else if (layout === "circular") {
         const sorted = nodes.slice().sort((a, b) => String(this.hooks.groupOf(a)).localeCompare(String(this.hooks.groupOf(b))) || (a.label || "").localeCompare(b.label || ""));
         const R = Math.max(160, (n * 7) / (2 * Math.PI));
@@ -436,7 +448,7 @@
       // 3d-force-graph builds its layout in a debounced update; reheating before that crashes
       if (this.mode === "3d") setTimeout(() => this.fg3 && this.fg3.d3ReheatSimulation(), 80);
       else fg.d3ReheatSimulation();
-      const fixed = ["radial", "tree-td", "tree-lr", "circular"].includes(layout);
+      const fixed = ["radial", "tree-td", "tree-lr", "circular", "grid"].includes(layout);
       if (!silent || fixed) setTimeout(() => this.fit(500), fixed ? 250 : 900);
     }
 

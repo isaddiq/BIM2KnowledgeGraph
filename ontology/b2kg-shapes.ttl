@@ -1,0 +1,437 @@
+# SHACL shapes for BIM2KnowledgeGraph 2.0.0 exports
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix b2kg: <https://isaddiq.github.io/BIM2KG/ontology#> .
+@prefix b2kgsh: <https://isaddiq.github.io/BIM2KG/shapes#> .
+@prefix bot: <https://w3id.org/bot#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+b2kgsh:b2kg_ElementIdentity a sh:NodeShape ;
+    sh:name "b2kg:Element identity and traceability" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:Element ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:stepId ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:ifcClass ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:globalId ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9A-Za-z_$]{22}$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:sourceModel ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class b2kg:Model ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:b2kg_SpatialElementIdentity a sh:NodeShape ;
+    sh:name "b2kg:SpatialElement identity and traceability" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:SpatialElement ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:stepId ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:ifcClass ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:globalId ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9A-Za-z_$]{22}$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:sourceModel ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class b2kg:Model ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:b2kg_TypeObjectIdentity a sh:NodeShape ;
+    sh:name "b2kg:TypeObject identity and traceability" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:TypeObject ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:stepId ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:ifcClass ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:globalId ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9A-Za-z_$]{22}$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:sourceModel ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class b2kg:Model ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:b2kg_MaterialIdentity a sh:NodeShape ;
+    sh:name "b2kg:Material identity and traceability" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:Material ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:stepId ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:ifcClass ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:globalId ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9A-Za-z_$]{22}$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:sourceModel ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class b2kg:Model ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:ElementGlobalIdRequired a sh:NodeShape ;
+    sh:name "IfcRoot elements carry a GlobalId" ;
+    sh:severity sh:Warning ;
+    sh:targetClass b2kg:Element ;
+    sh:property [
+        sh:path b2kg:globalId ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning
+    ] .
+
+b2kgsh:ModelMetadata a sh:NodeShape ;
+    sh:name "Model metadata and provenance" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:Model ;
+    sh:property [
+        sh:path b2kg:ifcSchema ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:converterVersion ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:graphProfile ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasGeneratedBy ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:StoreyInBuilding a sh:NodeShape ;
+    sh:name "Every storey belongs to a building (bot:hasStorey)" ;
+    sh:severity sh:Warning ;
+    sh:targetClass bot:Storey ;
+    sh:property [
+        sh:path [ sh:inversePath bot:hasStorey ] ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning
+    ] .
+
+b2kgsh:SpaceInZone a sh:NodeShape ;
+    sh:name "Every space is part of a storey or zone (bot:hasSpace / containsZone)" ;
+    sh:severity sh:Warning ;
+    sh:targetClass bot:Space ;
+    sh:or ( [ sh:property [ sh:path [ sh:inversePath bot:hasSpace ] ;
+sh:minCount 1 ] ] [ sh:property [ sh:path [ sh:inversePath bot:containsZone ] ;
+sh:minCount 1 ] ] ) .
+
+b2kgsh:HasStoreyRange a sh:NodeShape ;
+    sh:name "Range of bot:hasStorey is bot:Storey" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:hasStorey ;
+    sh:class bot:Storey .
+
+b2kgsh:HasSpaceRange a sh:NodeShape ;
+    sh:name "Range of bot:hasSpace is bot:Space" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:hasSpace ;
+    sh:class bot:Space .
+
+b2kgsh:HasBuildingRange a sh:NodeShape ;
+    sh:name "Range of bot:hasBuilding is bot:Building" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:hasBuilding ;
+    sh:class bot:Building .
+
+b2kgsh:ContainsElementRange a sh:NodeShape ;
+    sh:name "Range of bot:containsElement is bot:Element" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:containsElement ;
+    sh:class bot:Element .
+
+b2kgsh:AdjacentElementRange a sh:NodeShape ;
+    sh:name "Range of bot:adjacentElement is bot:Element" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:adjacentElement ;
+    sh:class bot:Element .
+
+b2kgsh:SubElementDomain a sh:NodeShape ;
+    sh:name "Domain of bot:hasSubElement is bot:Element" ;
+    sh:severity sh:Violation ;
+    sh:targetSubjectsOf bot:hasSubElement ;
+    sh:class bot:Element .
+
+b2kgsh:SubElementRange a sh:NodeShape ;
+    sh:name "Range of bot:hasSubElement is bot:Element" ;
+    sh:severity sh:Violation ;
+    sh:targetObjectsOf bot:hasSubElement ;
+    sh:class bot:Element .
+
+b2kgsh:ZoneDomainContainsElement a sh:NodeShape ;
+    sh:name "Domain of bot:containsElement (bot:hasElement) is a bot:Zone" ;
+    sh:severity sh:Violation ;
+    sh:targetSubjectsOf bot:containsElement ;
+    sh:or ( [ sh:class bot:Site ] [ sh:class bot:Building ] [ sh:class bot:Storey ] [ sh:class bot:Space ] [ sh:class bot:Zone ] ) .
+
+b2kgsh:ZoneDomainHasStorey a sh:NodeShape ;
+    sh:name "Domain of bot:hasStorey is a bot:Zone" ;
+    sh:severity sh:Violation ;
+    sh:targetSubjectsOf bot:hasStorey ;
+    sh:or ( [ sh:class bot:Site ] [ sh:class bot:Building ] [ sh:class bot:Storey ] [ sh:class bot:Space ] [ sh:class bot:Zone ] ) .
+
+b2kgsh:ZoneDomainAdjacentZone a sh:NodeShape ;
+    sh:name "Domain of bot:adjacentZone is a bot:Zone" ;
+    sh:severity sh:Violation ;
+    sh:targetSubjectsOf bot:adjacentZone ;
+    sh:or ( [ sh:class bot:Site ] [ sh:class bot:Building ] [ sh:class bot:Storey ] [ sh:class bot:Space ] [ sh:class bot:Zone ] ) .
+
+b2kgsh:QuantityValue a sh:NodeShape ;
+    sh:name "QUDT quantity values have one double value and at most one unit IRI" ;
+    sh:severity sh:Violation ;
+    sh:targetClass qudt:QuantityValue ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:double ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path qudt:hasUnit ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:unitSource ;
+        sh:maxCount 1 ;
+        sh:in ( "explicit" "project-default" "missing" "none" "unresolved" ) ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:QuantityValueUnit a sh:NodeShape ;
+    sh:name "Quantity values state a QUDT unit" ;
+    sh:severity sh:Warning ;
+    sh:targetClass qudt:QuantityValue ;
+    sh:property [
+        sh:path qudt:hasUnit ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning
+    ] .
+
+b2kgsh:StatementProvenance a sh:NodeShape ;
+    sh:name "Every statement records origin and verification state" ;
+    sh:severity sh:Violation ;
+    sh:targetClass rdf:Statement ;
+    sh:property [
+        sh:path rdf:subject ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path rdf:predicate ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path rdf:object ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:origin ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "explicit" "derived" "geometric" "candidate" ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:verificationState ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "source-asserted" "deterministic" "source-asserted pairing" "geometric-tolerance" "requires-verification" ) ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:DerivedStatementRule a sh:NodeShape ;
+    sh:name "Derived statements name the rule that produced them" ;
+    sh:severity sh:Violation ;
+    sh:targetClass rdf:Statement ;
+    sh:or ( [ sh:property [ sh:path b2kg:origin ;
+sh:hasValue "explicit" ] ] [ sh:property [ sh:path b2kg:ruleId ;
+sh:minCount 1 ] ] ) .
+
+b2kgsh:ExplicitStatementSource a sh:NodeShape ;
+    sh:name "Extracted statements reference their IFC relationship" ;
+    sh:severity sh:Violation ;
+    sh:targetClass rdf:Statement ;
+    sh:or ( [ sh:property [ sh:path b2kg:origin ;
+sh:hasValue "derived" ] ] [ sh:property [ sh:path b2kg:origin ;
+sh:hasValue "geometric" ] ] [ sh:property [ sh:path b2kg:origin ;
+sh:hasValue "candidate" ] ] [ sh:property [ sh:path b2kg:fromRelationship ;
+sh:minCount 1 ] ] [ sh:property [ sh:path b2kg:fromAttribute ;
+sh:minCount 1 ] ] ) .
+
+b2kgsh:RelationshipInstance a sh:NodeShape ;
+    sh:name "IFC relationship instances carry class and STEP id" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:RelationshipInstance ;
+    sh:property [
+        sh:path b2kg:ifcRelClass ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:stepId ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:severity sh:Violation
+    ] .
+
+b2kgsh:NavigationEdge a sh:NodeShape ;
+    sh:name "Navigation transitions carry an accessibility assessment" ;
+    sh:severity sh:Violation ;
+    sh:targetClass b2kg:NavigationEdge ;
+    sh:property [
+        sh:path b2kg:accessibility ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "accessible" "not-accessible" "unknown" ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path b2kg:transitionType ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] .

@@ -51,6 +51,8 @@
     properties: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
     schema: '<rect x="3" y="3" width="7" height="5" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="8.5" y="16" width="7" height="5" rx="1"/><path d="M6.5 8v3h11V8M12 11v5"/>',
     subgraph: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="2 2"/>',
+    process: '<rect x="3" y="4" width="7" height="4" rx="1"/><rect x="9" y="11" width="9" height="4" rx="1"/><rect x="14" y="18" width="7" height="3" rx="1"/><path d="M6 8v5h3M13 15v4.5h1"/>',
+    navigation: '<path d="M12 2l7 19-7-4-7 4z"/>',
   };
   const icon = (k, s = 15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ""}</svg>`;
 
@@ -100,6 +102,9 @@
       showReferences: false,
       showZones: true,
       showBoundaries: false,
+      showCandidates: true,
+      robot: { ...KG.Profiles.DEFAULT_ROBOT },
+      ontology: "",
       includeInstances: false,
       includeClassification: true,
       includeProps: false,
@@ -135,6 +140,11 @@
       onRightClick: (n, ev) => openCtx(n, ev),
       onHover: (n) => showTip(n),
       onLinkHover: (l) => showLinkTip(l),
+      onLinkClick: (l) => {
+        hideCtx();
+        if (l.edgeId != null) selectEdge(l.edgeId);
+        else if (l.nav) { state.selectedEdge = { nav: l.nav, s: idOf(l.source), t: idOf(l.target) }; renderInspector(); }
+      },
       onBackground: () => {
         hideCtx();
         select(null);
@@ -171,11 +181,12 @@
       const zip = await JSZip.loadAsync(file);
       const entry = Object.values(zip.files).find((f) => /\.ifc$/i.test(f.name));
       if (!entry) throw new Error("No .ifc file found inside the archive");
-      return { text: await entry.async("string"), name: entry.name, kind: "ifc", size: file.size };
+      const bytes = await entry.async("uint8array");
+      return { bytes, text: new TextDecoder("utf-8").decode(bytes), name: entry.name, kind: "ifc", size: bytes.length };
     }
     if (/\.(csv|xlsx?|txt)$/i.test(name)) throw new Error("BIM2KnowledgeGraph reads IFC models only. Export an IFC file (IFC2x3, IFC4 or IFC4x3) from Revit, ArchiCAD or any BIM tool, then open it here.");
-    const text = await file.text();
-    return { text, name, kind: "ifc", size: file.size };
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { bytes, text: new TextDecoder("utf-8").decode(bytes), name, kind: "ifc", size: file.size };
   }
   function loadJSZip() {
     if (window.JSZip) return Promise.resolve();
@@ -188,15 +199,19 @@
     });
   }
 
-  async function loadFromText({ text, name, size }, opts = {}) {
+  async function loadFromText({ text, name, size, bytes: raw }, opts = {}) {
     showLoading("Parsing IFC model", `${name} · ${bytes(size || text.length)}`);
     const t0 = performance.now();
     try {
       if (/^\s*<\?xml|^\s*<ifcXML/i.test(text.slice(0, 400))) throw new Error("ifcXML is not supported yet. Export the model as an IFC STEP file (.ifc).");
       if (!/ISO-10303-21/.test(text.slice(0, 2000))) throw new Error("This does not look like an IFC STEP file (missing ISO-10303-21 header).");
+      const src = raw || new TextEncoder().encode(text);
+      const sourceHash = await KG.Prov.sha256Hex(src);
       const step = new KG.Step.StepFile(text);
       await step.index((f) => progress(f * 0.4, `Indexed ${step.size.toLocaleString()} STEP instances`));
-      const model = await KG.Model.buildFromIFC(step, { fileName: name, fileSize: size, onProgress: (f, msg) => progress(0.4 + f * 0.55, msg) });
+      const model = await KG.Model.buildFromIFC(step, { fileName: name, fileSize: size, sourceHash, enrich: state.enrichSettings || undefined, onProgress: (f, msg) => progress(0.4 + f * 0.55, msg) });
+      model.meta.timings = { indexAndBuildMs: performance.now() - t0 };
+      state.sourceBytes = src;
       model.meta.loadMs = performance.now() - t0;
       await progress(0.97, "Auditing model health");
       onModelLoaded(model, opts);
@@ -231,8 +246,8 @@
     try {
       const res = await fetch("samples/" + smp.file);
       if (!res.ok) throw new Error("HTTP " + res.status);
-      const text = await res.text();
-      await loadFromText({ text, name: smp.file, size: text.length }, opts);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      await loadFromText({ bytes, text: new TextDecoder("utf-8").decode(bytes), name: smp.file, size: bytes.length }, opts);
     } catch (err) {
       hideLoading();
       toast("Sample could not be loaded (" + err.message + "). If you opened the page from disk, serve it over HTTP or open a file instead.", 7000);
@@ -253,8 +268,12 @@
     }
     state.settings = defaultSettings();
     state.selection = null;
+    state.selectedEdge = null;
     state.pathStart = null;
     state.queryResults = null;
+    if (state.viewer) { state.viewer.dispose(); state.viewer = null; }
+    closeViewer();
+    if (KG.Panels) KG.Panels.onModel(model);
     renderer.marked = new Set();
     renderer.pos.clear();
     state.settings.breakdown = ["Discipline", "Class", "Type"];
@@ -270,7 +289,7 @@
     $("viewStats").hidden = false;
     $("stageTools").hidden = false;
     $("legend").hidden = false;
-    $("legend").classList.toggle("collapsed", $("stage").clientWidth < 700 || $("stage").clientHeight < 520);
+    $("legend").classList.add("collapsed");
     $("btnExport").disabled = false;
     $("fileChip").hidden = false;
     $("fileName").textContent = model.meta.fileName;
@@ -285,10 +304,16 @@
     renderFilters();
     renderLensOptions();
     renderDrawerTabs();
-    if (window.innerHeight > 780) openDrawer("overview");
-    else renderDrawer();
+    $("wsNav").hidden = false;
+    state.workspace = "explore";
+    state.drawerTab = "overview";
+    $("drawer").classList.add("collapsed");
+    renderDrawerTabs();
     rebuild();
     renderInspector();
+    if (opts.tab && TABS.some(([id]) => id === opts.tab)) openDrawer(opts.tab);
+    if (opts.view3d) setTimeout(() => toggleViewer(), 200);
+    if (opts.select) { const n = [...model.nodes.values()].find((x) => x.guid === opts.select || x.id === opts.select || "#" + x.ifcId === opts.select); if (n) setTimeout(() => goTo(n.id), 600); }
     const inferred = model.meta.counts.inferred;
     toast(`Knowledge graph ready: ${model.meta.counts.nodes.toLocaleString()} nodes, ${model.meta.counts.edges.toLocaleString()} edges${inferred ? ` (${inferred.toLocaleString()} inferred)` : ""}`);
   }
@@ -611,6 +636,8 @@
       case "materials": return (c.kindCount.get("Material") || 0) + " mat.";
       case "properties": return c.props.size.toLocaleString() + " props";
       case "schema": return c.classCount.size + " classes";
+      case "process": return (c.classCount.get("IfcTask") || 0) + " tasks";
+      case "navigation": return (c.predCount.get("accessTo") || 0) + " transitions";
       default: return "";
     }
   }
@@ -622,16 +649,26 @@
     if (id === "spaces") return !c.classCount.get("IfcSpace");
     if (id === "connectivity") return !(c.predCount.get("connectedTo") || c.predCount.get("hosts") || c.predCount.get("coveredBy"));
     if (id === "materials") return !c.kindCount.get("Material");
+    if (id === "process") return !(c.kindCount.get("Process") || c.kindCount.get("Control"));
+    if (id === "navigation") return !c.predCount.get("accessTo");
     return false;
   }
 
+  const LENS_GROUPS = [["Model views", ["kg", "spatial", "breakdown", "types", "materials", "properties", "schema"]], ["Topology & systems", ["spaces", "connectivity", "systems", "navigation"]], ["Process", ["process"]], ["Exploration", ["subgraph"]]];
   function renderLensList() {
     const cur = state.settings.lens;
-    $("lensList").innerHTML = V.LENSES.filter((l) => !l.hidden || l.id === cur)
-      .map((l) => `<button class="lens${l.id === cur ? " active" : ""}${lensEmpty(l.id) ? " disabled" : ""}" data-lens="${l.id}" title="${esc(l.desc)}">
+    const groupOf = (id) => LENS_GROUPS.findIndex(([, ids]) => ids.includes(id));
+    let lastGroup = -1;
+    $("lensList").innerHTML = V.LENSES.filter((l) => !l.hidden || l.id === cur).sort((a, b) => groupOf(a.id) - groupOf(b.id))
+      .map((l) => {
+        const g = groupOf(l.id);
+        const head = g !== lastGroup ? `<div class="lens-group">${LENS_GROUPS[g]?.[0] || ""}</div>` : "";
+        lastGroup = g;
+        return head + `<button class="lens${l.id === cur ? " active" : ""}${lensEmpty(l.id) ? " disabled" : ""}" data-lens="${l.id}" title="${esc(l.desc)}">
           <span class="lens-icon">${icon(l.id)}</span>
           <span class="lens-title">${esc(l.title)}</span>
-          <span class="lens-count" title="${esc(lensCount(l.id))}">${esc(lensCount(l.id))}</span>${l.id === cur ? `<span class="lens-desc">${esc(l.desc)}</span>` : ""}</button>`)
+          <span class="lens-count" title="${esc(lensCount(l.id))}">${esc(lensCount(l.id))}</span>${l.id === cur ? `<span class="lens-desc">${esc(l.desc)}</span>` : ""}</button>`;
+      })
       .join("");
   }
 
@@ -656,6 +693,8 @@
       if (!p.has("sample")) return;
       const lens = state.settings.lens;
       if (lens && lens !== "subgraph") p.set("lens", lens);
+      if (!$("drawer").classList.contains("collapsed")) p.set("tab", state.drawerTab);
+      else p.delete("tab");
       history.replaceState(null, "", "?" + p.toString());
     } catch (e) {}
   }
@@ -685,8 +724,15 @@
         h = opt("showOpenings", "Show openings (voids / fills)");
         break;
       case "spaces":
-        h = opt("showZones", "Show zones") + opt("showBoundaries", "Show bounding elements");
+        h = opt("showZones", "Show zones") + opt("showBoundaries", "Show bounding elements") + opt("showCandidates", "Show unverified adjacency candidates");
         break;
+      case "navigation": {
+        const r = { ...KG.Profiles.DEFAULT_ROBOT, ...(s.robot || {}) };
+        const num = (k, l, step) => `<div class="field"><label>${l}</label><input type="number" step="${step}" min="0" data-robot="${k}" value="${r[k]}"/></div>`;
+        const chk = (k, l) => `<label class="check"><input type="checkbox" data-robot="${k}" ${r[k] ? "checked" : ""}/> ${l}</label>`;
+        h = `<div class="field-row">${num("minClearWidthM", "Min. width (m)", 0.05)}${num("minClearHeightM", "Min. height (m)", 0.05)}</div>${num("maxStepM", "Max. step (m)", 0.01)}` + chk("canOpenDoors", "Can pass doors") + chk("canUseLifts", "Can use lifts") + chk("canUseRamps", "Can use ramps") + chk("canUseStairs", "Can climb stairs") + `<div class="muted" style="font-size:11px">Transitions lacking dimensions are “unknown”, never “accessible”.</div>`;
+        break;
+      }
       case "types":
         h = opt("includeInstances", "Include element instances") + opt("includeClassification", "Include classification crosswalk");
         break;
@@ -763,9 +809,11 @@
   // ── Selection & inspector ──────────────────────────────────────────────
   function select(id, opts = {}) {
     state.selection = id;
+    state.selectedEdge = null;
     renderer.select(id);
     renderInspector();
     if (id && window.innerWidth <= 1100) $("inspector").classList.add("open");
+    if (opts.from !== "3d") syncViewer(id, opts);
   }
 
   function viewNode(id) {
@@ -786,10 +834,16 @@
   function renderInspector() {
     const body = $("inspectorBody");
     const m = state.model;
+    const show = !!(m && (state.selection || state.selectedEdge));
+    if (document.body.classList.contains("insp-open") !== show) {
+      document.body.classList.toggle("insp-open", show);
+      if (renderer) setTimeout(() => renderer.resize(), 30);
+    }
     if (!m) {
       body.innerHTML = `<div class="insp-empty"><div class="empty-icon">${icon("kg", 22)}</div><h3>No model loaded</h3><p>Open an IFC file (.ifc or .ifczip) to build its knowledge graph. Select a node to inspect it here.</p></div>`;
       return;
     }
+    if (state.selectedEdge) { body.innerHTML = inspectEdge(state.selectedEdge); return; }
     const id = state.selection;
     const vn = id ? viewNode(id) : null;
     const mn = id ? m.nodes.get(vn?.ref || id) : null;
@@ -943,8 +997,8 @@
         const label = g.dir === "→" ? p.label : `is “${p.label}” of`;
         const list = g.items.slice(0, 12).map((it) => {
           const t = m.nodes.get(it.id);
-          const prov = it.e.inferred ? '<span class="badge inf">inferred</span>' : it.e.attrs?.rel ? `<span class="c">${esc(it.e.attrs.rel.replace(/^IfcRel/, ""))}</span>` : "";
-          return `<button class="rel-item" data-goto="${esc(it.id)}" title="${esc(t?.cls || "")}"><span class="sw" style="background:${nodeColor(it.id)}"></span><span class="t">${esc(t?.label || it.id)}</span>${prov}</button>`;
+          const prov = it.e.inferred ? `<span class="badge inf">${esc(it.e.origin === "candidate" ? "unverified" : it.e.origin)}</span>` : it.e.attrs?.rel ? `<span class="c">${esc(it.e.attrs.rel.replace(/^IfcRel/, ""))}</span>` : "";
+          return `<div class="rel-row"><button class="rel-item" data-goto="${esc(it.id)}" title="${esc(t?.cls || "")}"><span class="sw" style="background:${nodeColor(it.id)}"></span><span class="t">${esc(t?.label || it.id)}</span>${prov}</button><button class="rel-prov" data-act="edge-prov" data-e="${it.e.id}" title="Provenance of this statement">ⓘ</button></div>`;
         }).join("");
         return `<div class="rel-group"><h6><span class="dir">${g.dir}</span>${esc(label)} <span class="muted">(${g.items.length})</span>${g.items.length > 12 ? `<button class="link-btn" data-act="explore" data-id="${esc(n.id)}" data-hops="1" style="margin-left:auto">all</button>` : ""}</h6>${list}</div>`;
       }).join("");
@@ -971,6 +1025,19 @@
     // Health findings
     const findings = state.health.checks.filter((c) => c.affected.includes(n.id));
     if (findings.length) h += sec("Model-health findings", findings.map((c) => `<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px"><span class="sev ${c.severity}" style="margin-top:4px;flex:0 0 9px"></span><div><b>${esc(c.title)}</b><div class="muted" style="font-size:11.5px">${esc(c.description)}</div></div></div>`).join(""), true, findings.length);
+
+    // Provenance
+    const kindRule = n.virtual ? "Virtual node introduced by rule R-ACCESS (not in the IFC file)" : n.guid ? `IfcRoot instance ${n.cls} #${n.ifcId}` : n.kind === "Material" ? "IfcMaterial promoted to a node (referenced by IfcRelAssociatesMaterial)" : n.kind === "Classification" || n.kind === "ClassSystem" ? "Classification resource promoted to a node (IfcRelAssociatesClassification)" : n.kind === "Document" ? "Document resource promoted to a node (IfcRelAssociatesDocument)" : `${n.cls} #${n.ifcId}`;
+    h += sec("Provenance", kv([
+      ["Source file", m.meta.fileName],
+      ["SHA-256", m.meta.sourceHash ? `<span class="mono" title="${esc(m.meta.sourceHash)}">${esc(m.meta.sourceHash.slice(0, 16))}…</span> <button class="copy" data-copy="${esc(m.meta.sourceHash)}" title="Copy">⧉</button>` : "", true],
+      ["IFC schema", m.meta.schema],
+      ["Extraction", kindRule],
+      ["Identity in exports", n.virtual ? "virtual/" + n.id : n.guid ? "entity/" + n.guid + " (GlobalId, unique in this file)" : "step/" + n.ifcId],
+      ["Converter / mapping", `${m.meta.converterVersion} · ${m.meta.mappingVersion}`],
+      ["Inherited data", [n.materialsInherited?.length ? "materials from type" : "", m.propertySets(n).some((p) => p.inherited) ? "property sets from type" : ""].filter(Boolean).join(", ")],
+      ["Derived mass", n.derivedMass ? `${fmt(n.derivedMass.value)} kg · ${esc(n.derivedMass.method)}` : "", true],
+    ]), false);
 
     // Attributes & raw
     const attrs = m.attributes(n);
@@ -1080,7 +1147,7 @@
       state.pathStart = null;
       return;
     }
-    showSubgraph(new Set(res.path), `Shortest path “${a}” → “${b}”: ${res.path.length - 1} hops through ${res.path.length - 2} intermediate nodes.`, new Set([state.pathStart, id]), res.edges);
+    showSubgraph(new Set(res.path), `Shortest path “${a}” → “${b}”: ${res.path.length - 1} graph hops (unweighted, all relationship types, direction ignored) through ${res.path.length - 2} intermediate nodes. Hop count is not a physical travel distance.`, new Set([state.pathStart, id]), res.edges);
     state.pathStart = null;
   }
 
@@ -1096,9 +1163,26 @@
     const box = $("searchResults");
     q = q.trim().toLowerCase();
     if (!q) { box.classList.remove("open"); return; }
-    const toks = q.split(/\s+/);
     const res = [];
-    for (const it of state.searchIndex) {
+    const pm = /^([\w.*$-]+)\s*(=|~|>|<)\s*(.*)$/.exec(q);
+    if (pm && state.model) {
+      // property search: FireRating=EI60, *.IsExternal=true, NetFloorArea>20, Pset_WallCommon.Reference~ext
+      const [, key, op, val] = pm;
+      const suffix = key.includes(".") && !key.startsWith("*.") ? null : "." + key.replace(/^\*\./, "").toLowerCase();
+      for (const it of state.searchIndex) {
+        const n = it.n;
+        if (!["Element", "Spatial", "System", "Zone", "Type"].includes(n.kind)) continue;
+        for (const [k, v] of state.model.propMap(n)) {
+          if (suffix ? !k.toLowerCase().endsWith(suffix) : k.toLowerCase() !== key.toLowerCase()) continue;
+          const sv = String(v).toLowerCase();
+          const ok = op === "=" ? sv === val.trim() : op === "~" ? sv.includes(val.trim()) : op === ">" ? +v > +val : +v < +val;
+          if (ok) { res.push([n.kind === "Element" ? 0 : 1, it]); break; }
+        }
+        if (res.length > 2000) break;
+      }
+    }
+    const toks = pm ? [] : q.split(/\s+/);
+    for (const it of pm ? [] : state.searchIndex) {
       if (!toks.every((t) => it.t.includes(t))) continue;
       const lab = (it.n.label || "").toLowerCase();
       const score = (lab === q ? 0 : lab.startsWith(q) ? 1 : it.n.guid === q ? 0 : 2) + (it.n.kind === "Element" ? 0 : 0.5);
@@ -1218,36 +1302,59 @@
   }
 
   // ── Drawer ─────────────────────────────────────────────────────────────
-  const TABS = [
-    ["overview", "Overview"],
-    ["analytics", "Network analytics"],
-    ["health", "Model health"],
-    ["mapping", "Semantic mapping"],
-    ["catalog", "Property catalogue"],
-    ["query", "Query"],
-    ["table", "Node table"],
+  // Workspaces group the panels: each opens the bottom panel with only its own views.
+  const WORKSPACES = [
+    { id: "explore", label: "Explore", hint: "Overview, node table, properties and classes of the loaded model", tabs: [["overview", "Overview"], ["table", "Node table"], ["catalog", "Properties"], ["mapping", "IFC classes"]] },
+    { id: "query", label: "Query", hint: "SPARQL, plain-language questions and property filters", tabs: [["sparql", "SPARQL & questions"], ["query", "Property filter"]] },
+    { id: "analyse", label: "Analyse", hint: "Network analytics and semantic enrichment", tabs: [["analytics", "Network analytics"], ["enrich", "Enrichment & inference"]] },
+    { id: "quality", label: "Quality", hint: "Validation dashboard and model health", tabs: [["validation", "Validation"], ["health", "Model health"]] },
+    { id: "export", label: "Export", hint: "Graph profiles, ontologies, formats and export package", tabs: [["ontologies", "Ontologies & export"]] },
+    { id: "tools", label: "Tools", hint: "Version comparison, operational data, ML dataset, material passport, benchmarks", tabs: [["advanced", "Research tools"]] },
   ];
+  const TABS = WORKSPACES.flatMap((w) => w.tabs);
+  const wsOf = (tab) => WORKSPACES.find((w) => w.tabs.some(([id]) => id === tab)) || WORKSPACES[0];
+  state.workspace = "explore";
+  state.lastTab = {};
+  function renderWorkspaceNav() {
+    const open = !$("drawer").classList.contains("collapsed");
+    $("wsNav").innerHTML = WORKSPACES.map((w) => `<button class="ws-btn${open && state.workspace === w.id ? " active" : ""}" data-ws="${w.id}" title="${esc(w.hint)}">${w.label}</button>`).join("");
+  }
   function renderDrawerTabs() {
     const m = state.model;
-    $("drawerTabs").innerHTML = TABS.map(([id, label]) => {
+    const ws = WORKSPACES.find((w) => w.id === state.workspace) || WORKSPACES[0];
+    $("drawerTabs").innerHTML = `<span class="ws-title">${ws.label}</span>` + ws.tabs.map(([id, label]) => {
       let c = "";
       if (m && id === "health") c = state.health.score;
       if (m && id === "catalog") c = m.catalog.props.size.toLocaleString();
       if (m && id === "query" && state.queryResults) c = state.queryResults.length.toLocaleString();
       return `<button class="tab${state.drawerTab === id ? " active" : ""}" data-tab="${id}" ${!m ? "disabled" : ""}>${label}${c !== "" ? `<span class="tc">${c}</span>` : ""}</button>`;
-    }).join("") + `<span style="flex:1"></span><button class="icon-btn" data-act="drawer-toggle" title="Collapse / expand"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="${$("drawer").classList.contains("collapsed") ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg></button>`;
+    }).join("") + `<span style="flex:1"></span><button class="icon-btn" data-act="drawer-toggle" title="${$("drawer").classList.contains("collapsed") ? "Open panel" : "Close panel (back to the graph)"}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="${$("drawer").classList.contains("collapsed") ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg></button>`;
+    renderWorkspaceNav();
+  }
+  function setWorkspace(id) {
+    const open = !$("drawer").classList.contains("collapsed");
+    if (open && state.workspace === id) { toggleDrawer(); return; }
+    const ws = WORKSPACES.find((w) => w.id === id);
+    openDrawer(state.lastTab[id] || ws.tabs[0][0]);
   }
   function openDrawer(tab) {
     if (tab) state.drawerTab = tab;
+    const ws = wsOf(state.drawerTab);
+    state.workspace = ws.id;
+    state.lastTab[ws.id] = state.drawerTab;
+    const big = ws.id !== "explore";
+    document.documentElement.style.setProperty("--drawer-h", (big ? Math.round(Math.max(320, window.innerHeight * 0.52)) : 300) + "px");
     $("drawer").classList.remove("collapsed");
     renderDrawerTabs();
     renderDrawer();
+    syncURL();
     setTimeout(() => renderer.resize(), 50);
   }
   function toggleDrawer() {
     $("drawer").classList.toggle("collapsed");
     renderDrawerTabs();
     if (!$("drawer").classList.contains("collapsed")) renderDrawer();
+    syncURL();
     setTimeout(() => renderer.resize(), 50);
   }
 
@@ -1262,6 +1369,7 @@
       case "catalog": el.innerHTML = tabCatalog(); break;
       case "query": el.innerHTML = tabQuery(); break;
       case "table": el.innerHTML = tabTable(); break;
+      default: if (KG.Panels) KG.Panels.render(state.drawerTab, el);
     }
   }
 
@@ -1615,7 +1723,33 @@
   // ── Exports ────────────────────────────────────────────────────────────
   function renderExportMenu() {
     const sc = state.exportScope;
+    const eo = KG.Panels ? KG.Panels.exportOptions() : null;
+    const prof = eo ? KG.Profiles.PROFILES.find((p) => p.id === eo.profile) : null;
     $("exportMenu").innerHTML = `
+      <h6>Knowledge graph</h6>
+      <div class="menu-scope"><select id="expProfile" title="Graph profile (resolution level)">${KG.Profiles.PROFILES.map((p) => `<option value="${p.id}" ${eo?.profile === p.id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></div>
+      <div class="menu-scope"><button class="chip ${sc === "visible" ? "on" : ""}" data-scope="visible">Visible nodes</button><button class="chip ${sc === "all" ? "on" : ""}" data-scope="all">Entire model</button></div>
+      <div class="menu-note">${esc(eo ? eo.ontologies.map((o) => (KG.Vocab.ONTOLOGIES.find((x) => x.id === o) || {}).name || o).join(" · ") : "")}${eo && !eo.includeDerived ? " · explicit only" : ""} · <button class="link-btn" data-act="open-ontologies">options</button></div>
+      <div class="menu-cols">
+        <div><div class="menu-sub">RDF</div>
+          <button class="menu-item" data-exp="rdf:ttl">Turtle <small>.ttl</small></button>
+          <button class="menu-item" data-exp="rdf:jsonld">JSON-LD <small>.jsonld</small></button>
+          <button class="menu-item" data-exp="rdf:trig">TriG <small>named graphs</small></button>
+          <button class="menu-item" data-exp="rdf:nq">N-Quads <small>named graphs</small></button>
+          <button class="menu-item" data-exp="rdf:nt">N-Triples <small>.nt</small></button>
+          <button class="menu-item" data-exp="rdf:rdfxml">RDF/XML <small>.rdf</small></button></div>
+        <div><div class="menu-sub">Property graph</div>
+          <button class="menu-item" data-exp="lpg:graphml">GraphML <small>all properties</small></button>
+          <button class="menu-item" data-exp="lpg:csv">Nodes + edges CSV</button>
+          <button class="menu-item" data-exp="lpg:json">Graph JSON</button>
+          <button class="menu-item" data-exp="lpg:cypher">Neo4j Cypher</button>
+          <button class="menu-item" data-exp="lpg:gexf">GEXF <small>Gephi</small></button></div>
+      </div>
+      <button class="menu-item strong" data-exp="package">Export package (.zip) <small>graph + metadata + validation + mapping</small></button>
+      <h6>Ontology &amp; research</h6>
+      <button class="menu-item" data-exp="vocab">BIM2KG vocabulary <small>OWL · .ttl</small></button>
+      <button class="menu-item" data-exp="shapes">SHACL shapes <small>.ttl</small></button>
+      <button class="menu-item" data-exp="ml">ML dataset <small>PyG · DGL · NetworkX (.zip)</small></button>
       <h6>Current view</h6>
       <button class="menu-item" data-exp="graphml">GraphML <small>Gephi · yEd · Cytoscape · NetworkX</small></button>
       <button class="menu-item" data-exp="json">JSON node-link <small>with properties & metrics</small></button>
@@ -1623,11 +1757,8 @@
       <button class="menu-item" data-exp="edges">Edges CSV</button>
       <button class="menu-item" data-exp="svg">SVG <small>vector, publication-ready</small></button>
       <button class="menu-item" data-exp="png">PNG <small>screenshot</small></button>
-      <h6>Knowledge graph</h6>
-      <div class="menu-scope"><button class="chip ${sc === "visible" ? "on" : ""}" data-scope="visible">Visible nodes</button><button class="chip ${sc === "all" ? "on" : ""}" data-scope="all">Entire model</button></div>
-      <button class="menu-item" data-exp="ttl">RDF Turtle <small>ifcOWL · BOT · Brick · PROPS</small></button>
-      <button class="menu-item" data-exp="cypher">Neo4j Cypher <small>labelled property graph</small></button>
       <h6>Reports</h6>
+      <button class="menu-item" data-exp="validation">Validation report <small>JSON</small></button>
       <button class="menu-item" data-exp="health">Model-health findings <small>CSV</small></button>
       <button class="menu-item" data-exp="mapping">Semantic mapping <small>CSV</small></button>
       <button class="menu-item" data-exp="catalog">Property catalogue <small>CSV</small></button>`;
@@ -1657,6 +1788,9 @@
         case "mapping": X.download(X.slug(m.meta.fileName) + "_semantic_mapping.csv", X.toCSV(mappingRows()), "text/csv"); break;
         case "catalog":
           X.download(X.slug(m.meta.fileName) + "_property_catalogue.csv", X.toCSV(catalogRows("").map((p) => ({ propertySet: p.pset, property: p.name, kind: p.kind === "Q" ? "quantity" : "property", datatypes: [...p.datatypes].join(" "), units: [...p.units].join(" "), count: p.count, coverage: +p.coverage.toFixed(4), distinct: p.distinct, min: p.min === Infinity ? "" : p.min, max: p.max === -Infinity ? "" : p.max, classes: [...p.classes.keys()].join(" ") }))), "text/csv");
+          break;
+        default:
+          if (KG.Panels) await KG.Panels.exportGraph(kind, ids);
           break;
         case "query":
           X.download(X.slug(m.meta.fileName) + "_query.csv", X.toCSV((state.queryResults || []).map((id) => {
@@ -1725,14 +1859,19 @@
         if (renderer.fg3) renderer.fg3.backgroundColor(next === "dark" ? "#0b141c" : "#f6f8fa");
         renderer.restyle();
       }
+      if (state.viewer) state.viewer.theme();
     };
     $("btnExport").onclick = (e) => {
       e.stopPropagation();
       renderExportMenu();
       $("exportMenu").classList.toggle("open");
     };
+    $("exportMenu").onchange = (e) => {
+      if (e.target.id === "expProfile" && KG.Panels) { KG.Panels.setExportOption("profile", e.target.value); renderExportMenu(); }
+    };
     $("exportMenu").onclick = (e) => {
       e.stopPropagation();
+      if (e.target.closest("select")) return;
       const sc = e.target.closest("[data-scope]");
       if (sc) { state.exportScope = sc.dataset.scope; renderExportMenu(); return; }
       const it = e.target.closest("[data-exp]");
@@ -1764,6 +1903,13 @@
       if (e.target.dataset.bd !== undefined) {
         state.settings.breakdown[+e.target.dataset.bd] = e.target.value.trim();
         rebuild();
+        return;
+      }
+      if (e.target.dataset.robot) {
+        const k2 = e.target.dataset.robot;
+        state.settings.robot[k2] = e.target.type === "checkbox" ? e.target.checked : +e.target.value;
+        if (KG.Panels) KG.Panels.setRobot(state.settings.robot);
+        rebuild({ fit: false });
         return;
       }
       const k = e.target.dataset.opt;
@@ -1798,6 +1944,9 @@
       } else if (t.dataset.class) {
         const all = [...m.catalog.classCount.keys()];
         toggleSetFilter("classes", t.dataset.class, all, t.checked);
+        rebuildSoon();
+      } else if (t.id === "ontoFilter") {
+        state.settings.ontology = t.value;
         rebuildSoon();
       } else if (t.dataset.cat) {
         toggleSetFilter("cats", t.dataset.cat, [...new Set([...m.catalog.catCount.keys(), "Properties", "Schema", "Typing", "Classification"])], t.checked);
@@ -1861,6 +2010,12 @@
         toast(err.message);
       }
     };
+    $("t3dModel").onclick = () => toggleViewer();
+    $("tFull").onclick = () => {
+      const el = document.querySelector(".kg-main");
+      if (document.fullscreenElement) document.exitFullscreen();
+      else el.requestFullscreen?.().catch(() => toast("Full-screen mode is not available in this browser."));
+    };
     $("tPng").onclick = () => doExport("png");
     $("tSvg").onclick = () => doExport("svg");
 
@@ -1900,6 +2055,8 @@
       }
       const sel = e.target.closest("[data-select]");
       if (sel) { select(sel.dataset.select); renderer.focus(sel.dataset.select); return; }
+      const wsb = e.target.closest("[data-ws]");
+      if (wsb) { setWorkspace(wsb.dataset.ws); return; }
       const tab = e.target.closest("[data-tab]");
       if (tab) {
         if (state.drawerTab === tab.dataset.tab && !$("drawer").classList.contains("collapsed")) toggleDrawer();
@@ -1972,7 +2129,7 @@
         $("exportMenu").classList.remove("open");
         $("vc-popover").classList.remove("vc-open");
         if (state.model && !$("start").hidden && !typing) { showStart(false); return; }
-        if (!typing) { renderer.marked = new Set(); renderer.clearHighlight(); select(null); }
+        if (!typing) { renderer.marked = new Set(); renderer.clearHighlight(); select(null); state.viewer?.clear(); }
       }
       if (typing || !state.model || !$("start").hidden) return;
       if (e.key === "/") { e.preventDefault(); $("search").focus(); }
@@ -2000,7 +2157,8 @@
       case "leave-subgraph": setLens(state.prevLens || "kg"); break;
       case "legend-toggle": $("legend").classList.toggle("collapsed"); updateLegend(); break;
       case "drawer-toggle": toggleDrawer(); break;
-      case "close-insp": $("inspector").classList.remove("open"); break;
+      case "close-insp": $("inspector").classList.remove("open"); state.selectedEdge = null; select(null); renderer.clearHighlight(); break;
+      case "v3d-close": closeViewer(); break;
       case "focus": renderer.focus(el.dataset.id); break;
       case "explore": exploreNeighborhood(el.dataset.id, +el.dataset.hops || 1); break;
       case "path-start": pathAction(el.dataset.id); break;
@@ -2117,7 +2275,131 @@
         $("searchResults").classList.remove("open");
         break;
       case "page": state.tablePage += +v; renderDrawer(); break;
+      case "edge-prov": selectEdge(+el.dataset.e); break;
+      case "v3d-isolate": viewerIsolate(); break;
+      case "v3d-showall": if (state.viewer) state.viewer.showAll(); break;
+      case "v3d-hide": viewerHideSelected(); break;
+      case "v3d-fit": if (state.viewer) state.viewer.fitTo(state.viewer.selected.size ? state.viewer.selected : null); break;
+      default: if (KG.Panels) KG.Panels.act(act, el);
     }
+  }
+
+  // ── Edge selection & statement provenance ──────────────────────────────
+  function selectEdge(edgeId) {
+    const e = state.model?.edges[edgeId];
+    if (!e) return;
+    state.selectedEdge = e;
+    renderer.highlightSet([e.s, e.t].filter((x) => viewNode(x)));
+    renderInspector();
+    if (window.innerWidth <= 1100) $("inspector").classList.add("open");
+    if (state.viewer?.ready) state.viewer.highlight(new Set([e.s, e.t, e.attrs?.via].filter(Boolean).map((x) => state.model.nodes.get(x)?.ifcId).filter((x) => x != null && state.viewer.has(x))), { fit: true });
+  }
+  function inspectEdge(e) {
+    const m = state.model;
+    if (e.nav) {
+      const a = e.nav;
+      return `<div class="insp-head"><div class="insp-title"><div><h2>Navigation transition</h2><div class="sub">${esc(m.nodes.get(e.s)?.label)} ⇄ ${esc(m.nodes.get(e.t)?.label)}</div></div></div><div class="insp-actions"><button class="btn sm insp-close" data-act="close-insp">Close</button></div></div>` +
+        sec("Assessment", kv([["Accessibility", `<b>${esc(a.accessibility)}</b>`, true], ["Transition", a.transitionType], ["Via", a.via ? `<button class="crumb" data-goto="${esc(a.via)}">${esc(m.nodes.get(a.via)?.label)}</button>` : "", true], ["Width (m)", a.clearWidthM != null ? fmt(a.clearWidthM) : "unknown"], ["Height (m)", a.heightM != null ? fmt(a.heightM) : "unknown"], ["Elevation difference (m)", a.elevationDifferenceM != null ? fmt(a.elevationDifferenceM) : "unknown"], ["Reasons", (a.reasons || []).join("; ") || "all constraints satisfied"], ["Robot constraints", JSON.stringify(a.params)], ["Method", a.method]]));
+    }
+    const p = S.PRED[e.pred] || S.PRED.related;
+    const a = e.attrs || {};
+    const A = m.nodes.get(e.s), B = m.nodes.get(e.t);
+    const origin = e.origin || "explicit";
+    const ver = a.verification || (origin === "explicit" ? "source-asserted" : "deterministic");
+    const chain = [];
+    chain.push(`<div class="prov-step"><b>Graph statement</b><div><button class="crumb" data-goto="${esc(e.s)}">${esc(A?.label)}</button> <span class="mono">${esc(p.rdf)}</span> <button class="crumb" data-goto="${esc(e.t)}">${esc(B?.label)}</button></div></div>`);
+    if (origin === "explicit") {
+      const raw = a.relId != null && m.step ? m.step.line(a.relId) : "";
+      chain.push(`<div class="prov-step"><b>IFC source</b><div>${a.relId != null ? `${esc(a.rel)} <span class="mono">#${a.relId}</span>${a.relGuid ? ` · GlobalId <span class="mono">${esc(a.relGuid)}</span>` : ""}` : esc(a.sourceAttribute || "attribute")}</div>${raw ? `<pre class="step">${esc(raw.length > 1500 ? raw.slice(0, 1500) + "…" : raw)}</pre>` : ""}</div>`);
+      chain.push(`<div class="prov-step"><b>Transformation</b><div>${a.relId != null ? `Extracted: one edge per relating → related object pair of ${esc(a.rel)} (mapping table S.REL, ${esc(m.meta.mappingVersion)}).` : `Extracted from the attribute ${esc(a.sourceAttribute)}.`}</div></div>`);
+    } else {
+      const src = (a.sources || []).filter((x) => m.nodes.has(x));
+      chain.push(`<div class="prov-step"><b>Source entities</b><div>${src.map((x) => `<button class="crumb" data-goto="${esc(x)}">${esc(m.nodes.get(x).label)}</button>`).join(" ") || "–"}</div>${(a.relIds || []).length ? `<div class="muted">IFC relationships: ${a.relIds.map((r) => `<span class="mono">#${r}</span> ${esc(S.canonical(m.step?.type(r) || ""))}`).join(", ")}</div>` : ""}</div>`);
+      chain.push(`<div class="prov-step"><b>Rule ${esc(a.ruleId || "")}</b><div>${esc(a.method || a.rule || "")}</div>${a.params ? `<div class="muted">Parameters: <span class="mono">${esc(JSON.stringify(a.params))}</span></div>` : ""}${a.measured ? `<div class="muted">Measured: <span class="mono">${esc(JSON.stringify(a.measured))}</span></div>` : ""}${a.reason ? `<div class="muted">Note: ${esc(a.reason)}</div>` : ""}</div>`);
+    }
+    return `<div class="insp-head"><div class="insp-title"><span class="legend-line" style="border-color:${S.CATEGORY_COLORS[p.cat] || "#999"};width:22px;flex:0 0 22px;${origin !== "explicit" ? "border-top-style:dashed" : ""}"></span><div style="min-width:0"><h2>${esc(p.label)}</h2><div class="sub">${esc(p.cat)} · ${esc(e.pred)}</div></div></div>
+      <div class="insp-chips"><span class="pill gray">${esc(origin)}</span><span class="pill gray">${esc(ver)}</span>${a.ruleId ? `<span class="pill gray">${esc(a.ruleId)}</span>` : ""}</div>
+      <div class="insp-actions"><button class="btn sm" data-act="explore" data-id="${esc(e.s)}" data-hops="1">Source neighbourhood</button><button class="btn sm insp-close" data-act="close-insp">Close</button></div></div>
+      ${sec("Provenance chain", chain.join(""))}
+      ${sec("Statement attributes", kv(Object.entries(a).filter(([k, v]) => v != null && v !== "" && !["sources", "relIds", "method", "params", "measured"].includes(k) && typeof v !== "object").map(([k, v]) => [k, String(v)])), false)}`;
+  }
+
+  // ── 3D IFC viewer (web-ifc + three.js, loaded on first use) ──────────────
+  /** STEP ids of the products that represent a model node in 3D (non-geometric nodes → their associated products). */
+  function productIdsFor(id) {
+    const m = state.model;
+    const n = m.nodes.get(id);
+    if (!n) return new Set();
+    const out = new Set();
+    const addN = (x) => { const k = m.nodes.get(x)?.ifcId; if (k != null) out.add(k); };
+    if (["Element", "Spatial", "Opening", "Port"].includes(n.kind)) addN(id);
+    else if (n.kind === "Material") for (const e of m.inE(id, "hasMaterial")) { const s = m.nodes.get(e.s); if (s?.kind === "Type") for (const t of m.inE(s.id, "isTypedBy")) addN(t.s); else addN(e.s); }
+    else if (n.kind === "Type") for (const e of m.inE(id, "isTypedBy")) addN(e.s);
+    else if (["System", "Zone", "Group"].includes(n.kind)) for (const e of m.inE(id, "memberOf")) addN(e.s);
+    else if (n.kind === "Classification") for (const e of m.inE(id, "hasClassification")) addN(e.s);
+    else if (n.kind === "Process") for (const e of m.outE(id, "operatesOn")) addN(e.t);
+    if (n.cls === "IfcBuildingStorey" || n.cls === "IfcSpace") for (const e of m.outE(id, "contains")) addN(e.t);
+    return out;
+  }
+  function syncViewer(id) {
+    const v = state.viewer;
+    if (!v?.ready) return;
+    if (!id) { v.clear(); return; }
+    const vn = viewNode(id);
+    const ids = new Set();
+    for (const x of vn?.members || [vn?.ref || id]) for (const k of productIdsFor(x)) if (v.has(k)) ids.add(k);
+    v.highlight(ids, { fit: ids.size > 0 });
+    const n = state.model.nodes.get(vn?.ref || id);
+    $("v3dInfo").textContent = ids.size ? `${ids.size} product${ids.size > 1 ? "s" : ""} highlighted${n && !["Element", "Spatial", "Opening"].includes(n.kind) ? ` (associated with ${n.kind.toLowerCase()} “${n.label}”)` : ""}` : n ? `“${n.label}” has no geometry in the model` : "";
+  }
+  async function toggleViewer() {
+    if ($("stage").classList.contains("split")) { closeViewer(); return; }
+    if (!state.model || !state.sourceBytes) return;
+    $("stage").classList.add("split");
+    $("viewer3d").hidden = false;
+    $("t3dModel").classList.add("active");
+    setTimeout(() => renderer.resize(), 30);
+    if (state.viewer?.ready) { syncViewer(state.selection); return; }
+    if (state.viewer) return;
+    state.viewer = new KG.Viewer3D.Viewer($("v3dCanvas"), {
+      onPick: (stepId, additive) => {
+        if (stepId == null) { select(null, { from: "3d" }); state.viewer.clear(); return; }
+        const nid = "#" + stepId;
+        state.viewer.highlight(new Set([stepId]), { additive });
+        const vn = state.graph.nodes.find((x) => x.id === nid) || state.graph.nodes.find((x) => x.members?.includes(nid));
+        if (vn) { select(vn.id, { from: "3d" }); renderer.focus(vn.id); }
+        else if (state.model.nodes.has(nid)) exploreNeighborhood(nid, 1);
+        $("v3dInfo").textContent = `${state.model.nodes.get(nid)?.label || "#" + stepId} · ${state.model.nodes.get(nid)?.cls || ""} · #${stepId}${state.viewer.selected.size > 1 ? ` · ${state.viewer.selected.size} selected (Shift-click adds)` : ""}`;
+      },
+      onStatus: (t) => ($("v3dInfo").textContent = t),
+    });
+    try {
+      await state.viewer.load(state.sourceBytes, state.model.meta.fileName);
+      if (!state.viewer.meshes.size) $("v3dInfo").textContent = "This model contains no product geometry (it is a geometry-free semantic model).";
+      syncViewer(state.selection);
+      if (KG.Panels) KG.Panels.onViewer(state.viewer);
+    } catch (err) {
+      console.error(err);
+      $("v3dInfo").textContent = "3D viewer could not be loaded: " + err.message + " (web-ifc and three.js are loaded from cdn.jsdelivr.net).";
+      state.viewer = null;
+    }
+  }
+  function closeViewer() {
+    $("stage").classList.remove("split");
+    $("viewer3d").hidden = true;
+    $("t3dModel")?.classList.remove("active");
+    if (renderer) setTimeout(() => renderer.resize(), 30);
+  }
+  function viewerIsolate() {
+    const v = state.viewer;
+    if (!v?.ready) return;
+    v.isolate(v.isolated ? null : new Set(v.selected));
+  }
+  function viewerHideSelected() {
+    const v = state.viewer;
+    if (!v?.ready || !v.selected.size) return;
+    v.setHidden([...v.selected], true);
+    v.clear();
   }
 
   // ── Boot ───────────────────────────────────────────────────────────────
@@ -2130,7 +2412,7 @@
     setPane("lens");
     const params = new URLSearchParams(location.search);
     const smp = params.get("sample");
-    if (smp) loadSample(SAMPLES[smp] ? smp : "ifc", { lens: params.get("lens") });
+    if (smp) loadSample(SAMPLES[smp] ? smp : "ifc", { lens: params.get("lens"), tab: params.get("tab"), select: params.get("select"), view3d: params.get("view") === "3d" });
   }
 
   // ── Start page & left rail ─────────────────────────────────────────────
@@ -2150,5 +2432,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 
-  KG.App = { state, loadFromText, loadSample, rebuild, setLens, runQuery, select, goTo, exploreNeighborhood, pathAction, icon, showStart, get renderer() { return renderer; } };
+  KG.App = { setWorkspace, closeViewer, state, loadFromText, loadSample, rebuild, setLens, runQuery, select, selectEdge, goTo, exploreNeighborhood, pathAction, icon, showStart, showSubgraph, toast, openDrawer, renderDrawer, renderDrawerTabs, renderFilters, renderInspector, renderExportMenu, doExport, buildSearchIndex, productIdsFor, toggleViewer, esc, fmt, pct, kv, sec, hbars, readFile, get renderer() { return renderer; } };
 })((window.KG = window.KG || {}));
