@@ -56,7 +56,7 @@
     if (byName) return { node: byName, note: `storey “${byName.label}” matched by name` };
     const base = storeys.findIndex((s) => typeof s.elevation === "number" && s.elevation >= -1e-6);
     const b0 = base < 0 ? 0 : base;
-    if (/\b(ground|entrance)\b/.test(t)) return { node: storeys[b0], note: `“ground floor” interpreted as the lowest storey at or above elevation 0: “${storeys[b0].label}”` };
+    if (/\b(ground|entrance)\b/.test(t) || /\b(level|floor|storey|story)\s+0\b/.test(t)) return { node: storeys[b0], note: `“ground floor” interpreted as the lowest storey at or above elevation 0: “${storeys[b0].label}”` };
     if (/\bbasement\b/.test(t)) return b0 > 0 ? { node: storeys[b0 - 1], note: `“basement” interpreted as the storey below “${storeys[b0].label}”: “${storeys[b0 - 1].label}”` } : { error: "No storey below elevation 0 in this model." };
     if (/\b(top|highest|upper ?most)\s+(floor|storey|story|level)\b/.test(t)) return { node: storeys[storeys.length - 1], note: `“top floor” = highest storey by elevation: “${storeys[storeys.length - 1].label}”` };
     const om = /\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th)\b\s+(floor|storey|story|level)/.exec(t) || /\b(floor|storey|story|level)\s+(\d+)\b/.exec(t);
@@ -98,7 +98,7 @@
   ];
   // comparative words with an implied property, tried in this order against the property catalogue
   const IMPLIED = [[/wider|narrower|width/, ["OverallWidth", "Width", "NominalWidth", "ClearWidth"]], [/taller|higher|height|lower than/, ["OverallHeight", "Height", "NominalHeight", "ClearHeight"]], [/longer|shorter|length/, ["Length", "NominalLength"]], [/thicker|thinner|thickness/, ["Width", "Thickness", "NominalThickness"]], [/larger|bigger|smaller|area/, ["NetFloorArea", "GrossFloorArea", "NetArea", "GrossArea", "NetSideArea", "GrossSideArea", "Area"]], [/volume|heavier/, ["NetVolume", "GrossVolume", "Volume"]]];
-  const BOOL_ADJ = [[/\b(non[- ]?load[- ]?bearing)\b/, "LoadBearing", false], [/\bload[- ]?bearing\b/, "LoadBearing", true], [/\b(external|exterior|outside)\b/, "IsExternal", true], [/\b(internal|interior|inside)\b/, "IsExternal", false]];
+  const BOOL_ADJ = [[/\b(non[- ]?load[- ]?bearing)\b/, "LoadBearing", false], [/\bload[- ]?bearing\b/, "LoadBearing", true], [/\b(external|exterior|outside|outer|facade|façade|ext)\b/, "IsExternal", true], [/\b(internal|interior|inside)\b/, "IsExternal", false]];
   // function words and question scaffolding that carry no constraint of their own
   const STOP = new Set(("which what who whose where when show list find give get display tell return me us all any every each the of in on at to into from with without and or but not that this these those there here is are was were be been being has have had do does did how many much number count per by for as than more less most least please can could would will you we our its it their them they located placed situated inside within model building buildings project ifc exist exists existing present contained containing also only just same other others total level levels floor floors storey storeys story stories ground basement top upper uppermost highest lowest first second third fourth fifth sixth seventh eighth ninth tenth 1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th entrance mm2 cm2 sqm kg kw").split(" "));
   const GENERIC = /\b(elements?|components?|objects?|products?|things|items|parts|equipment|devices?)\b/;
@@ -115,9 +115,14 @@
     }
     let cands = [...m.catalog.props.values()].filter((p) => words.some((w) => same(p.name, w)));
     if (classes) cands = cands.filter((p) => classes.some((c) => p.classes.has(c)));
-    if (!cands.length) return null;
+    if (!cands.length) {
+      // “width” / “height” of doors and windows: the IFC attributes OverallWidth / OverallHeight
+      const an = Object.keys(ATTRS).find((a) => a !== "Elevation" && words.some((w) => same(a.replace(/^Overall/, ""), w)));
+      return an ? findProperty(m, [an], classes) : null;
+    }
     const score = (p) => (classes ? classes.reduce((s, c) => s + (p.classes.get(c) || 0), 0) : p.count);
-    cands.sort((a, b) => score(b) - score(a) || words.findIndex((w) => norm(w) === norm(a.name)) - words.findIndex((w) => norm(w) === norm(b.name)));
+    const rank = (p) => words.findIndex((w) => same(w, p.name));
+    cands.sort((a, b) => rank(a) - rank(b) || score(b) - score(a));
     return cands[0];
   }
   /** Unit metadata of a catalogue property (from one of its values). */
@@ -133,7 +138,7 @@
     return null;
   }
   function parseNumber(s) {
-    const mm = /(-?\d+(?:[.,]\d+)?)\s*(square metres|square meters|cubic metres|cubic meters|mm2|cm2|m2|m²|sqm|m3|m³|mm|cm|km|kg|kw|metres|meters|metre|meter|tonnes|litres|m|l|g|t|w)?\b/i.exec(s);
+    const mm = /(-?\d+(?:[.,]\d+)?)\s*(square metres|square meters|cubic metres|cubic meters|mm2|cm2|m2|m²|sqm|m3|m³|mm|cm|km|kg|kw|metres|meters|metre|meter|tonnes|litres|m|l|g|t|w)?(?![a-z0-9²³])/i.exec(s);
     if (!mm) return null;
     return { value: parseFloat(mm[1].replace(",", ".")), unit: mm[2] ? mm[2].toLowerCase() : null, text: mm[0] };
   }
@@ -147,18 +152,18 @@
     const cls = findClasses(t);
     if (cls) {
       const present = cls.classes.filter((c) => m.catalog.classCount.get(c));
-      if (!present.length) return { ok: false, message: `The model contains no ${cls.classes.join(" / ")} instances.`, suggestions: examples() };
-      P.classes = present;
+      if (!present.length) notes.push(`The model contains no ${cls.classes.join(" / ")} instances, so the answer is empty / zero.`);
+      P.classes = present.length ? present : cls.classes;
       use(cls.word);
       interp.push(`IFC class ${present.join(" / ")}`);
     } else if (GENERIC.test(t)) {
       P.generic = true;
       use(GENERIC.exec(t)[0]);
-      interp.push("all physical elements (bot:Element)");
+      interp.push("all physical elements (b2kg:Element)");
     }
     // aggregation
     if (/\bhow many\b|\bcount\b|\bnumber of\b/.test(t)) P.agg = { fn: "COUNT" };
-    const aggM = /\b(total|sum of|summed|average|mean|avg)\b\s*(?:the\s+)?([a-z][a-z ]*?)\b(?:of|for|per|on|in|by|$)/.exec(t);
+    const aggM = /\b(total|sum of|summed|average|mean|avg)\b\s*(?:the\s+)?(?!(?:number|count|amount)\b)([a-z][a-z ]*?)\b(?:of|for|per|on|in|by|$)/.exec(t);
     if (aggM) {
       use(aggM[0]);
       const q = findProperty(m, [aggM[2].trim(), aggM[2].trim().replace(/ /g, ""), ...(/area/.test(aggM[2]) ? ["NetFloorArea", "GrossFloorArea", "NetArea", "GrossArea", "NetSideArea"] : []), ...(/volume/.test(aggM[2]) ? ["NetVolume", "GrossVolume"] : []), ...(/length/.test(aggM[2]) ? ["Length"] : [])], P.classes);
@@ -177,8 +182,19 @@
       P.limit = top ? +(top[1] || top[2]) : 10;
       interp.push(`ranked by ${q.key} (${desc ? "largest" : "smallest"} first, ${P.limit} results)`);
     }
-    const gb = /\b(?:per|by|for each|grouped by|broken down by)\s+(storey|floor|level|class|type|material|system)\b/.exec(t);
+    const gb = /\b(?:per|by|(?:for|on|in|at)? ?(?:each|every)|grouped by|broken down by)\s+(storey|floor|level|class|type|material|system)\b/.exec(t);
     if (gb) { P.groupBy = /storey|floor|level/.test(gb[1]) ? "storey" : gb[1]; use(gb[0]); }
+    // “<quantity> by floor” without total / sum: a numeric quantity grouped by something is summed
+    if (gb && !P.agg) {
+      let phrase = t.slice(0, gb.index).trim();
+      for (let k = 0; k < 4; k++) phrase = phrase.replace(/^(?:what is|what's|show me|show|list|give me|the)\s+/, "");
+      const q = phrase && findProperty(m, [phrase, phrase.replace(/ /g, "")], P.classes);
+      if (q && q.min !== Infinity && [...q.datatypes].some((d) => /Measure|Quantity|REAL|INTEGER|IfcReal|IfcInteger|IfcCount/i.test(d))) {
+        P.agg = { fn: "SUM", prop: q, unit: propUnit(m, q.key) };
+        use(phrase);
+        notes.push(`“${phrase}” grouped by ${gb[1]} is read as the sum of ${q.key}.`);
+      }
+    }
     // where
     const st = findStorey(m, t);
     if (st?.error) return { ok: false, message: st.error, suggestions: examples() };
@@ -241,15 +257,19 @@
       else if (/^classifications?/.test(w)) { P.missing.push({ kind: "classification" }); interp.push("without a classification reference"); }
       else if (/^systems?/.test(w)) { P.missing.push({ kind: "system" }); interp.push("not assigned to a system"); }
       else {
-        const q = findProperty(m, [w, w.replace(/ /g, "")], P.classes);
+        let q = findProperty(m, [w, w.replace(/ /g, "")], P.classes);
+        if (!q && P.classes) {
+          q = findProperty(m, [w, w.replace(/ /g, "")], null);
+          if (q) notes.push(`${q.key} occurs in this model, but never on ${P.classes.join(" / ")}; every one of them lacks it.`);
+        }
         if (!q) return { ok: false, message: `No property named “${w}” occurs anywhere in this model, so every element lacks it. Try a property from the property catalogue.`, suggestions: examples() };
         P.missing.push({ kind: "property", prop: q });
         interp.push(`without a “${q.name}” property in their own or their type's property sets`);
       }
-      if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (bot:Element)"); }
+      if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (b2kg:Element)"); }
     }
     // explicit property conditions: “with <prop> <op> <value>”, “where <prop> is <value>”, “<prop> > 20 m2”
-    const condRe = /\b(?:with|where|having|whose)\s+(?:a |an |the )?([a-z][a-z ]*?)\s+((?:of\s+)?(?:greater than|more than|larger than|less than|smaller than|at least|at most|above|below|over|under|>=|<=|>|<)|=|is|equals?|of)\s+("[^"]+"|[\w.,²³-]+(?:\s*(?:m2|m²|m3|m³|mm|cm|m|kg|kw)\b)?)/g;
+    const condRe = /\b(?:with|where|having|whose)\s+(?:a |an |the )?([a-z][a-z ]*?)\s+((?:of\s+)?(?:greater than|more than|larger than|less than|smaller than|at least|at most|above|below|over|under|>=|<=|>|<)|=|is|equals?|of)\s+("[^"]+"|[\w.,²³-]+(?:\s*(?:m2|m²|m3|m³|mm|cm|m|kg|kw)(?![a-z0-9²³]))?)/g;
     for (const cm of t.matchAll(condRe)) {
       const pname = cm[1].trim();
       const q = findProperty(m, [pname, pname.replace(/ /g, "")], P.classes);
@@ -295,7 +315,7 @@
     const bad = P.conds.find((c) => c.error);
     if (bad) return { ok: false, message: bad.error, suggestions: examples() };
     if (!P.classes && !P.generic && !P.materials && !P.systems && !P.conds.length) return null;
-    if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (bot:Element)"); }
+    if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (b2kg:Element)"); }
     // coverage: every content word must be explained by a slot, a matched name or a function word.
     // Otherwise the planner would silently answer a different, narrower question.
     const props = [P.agg?.prop, P.order?.prop, ...P.conds.map((c) => c.prop), ...P.missing.map((x) => x.prop)].filter(Boolean);
@@ -325,7 +345,7 @@
         const [dim, scale] = UNIT[num.unit] || [];
         const pdim = DIM[pu?.type];
         if (!dim) return { error: `Unit “${num.unit}” is not supported.` };
-        if (pdim && dim !== pdim) return { error: `“${text}” is a ${DIM_NAME[dim]} but ${q.key} is a ${DIM_NAME[pdim] || "different quantity"} (${pu.symbol || "no unit"}); values of different dimensions are not compared.` };
+        if (pdim && dim !== pdim) return { error: `“${text}” is ${/^[aeiou]/.test(DIM_NAME[dim]) ? "an" : "a"} ${DIM_NAME[dim]} but ${q.key} is a ${DIM_NAME[pdim] || "different quantity"} (${pu.symbol || "no unit"}); values of different dimensions are not compared.` };
         if (pu?.scale == null) return { error: `${q.key} has no convertible unit in this model, so “${text}” cannot be compared safely.` };
         value = (num.value * scale) / pu.scale;
         if (Math.abs(value - num.value) > 1e-12) notes.push(`${num.text} = ${+value.toPrecision(10)} ${pu.symbol} (the unit of ${q.key} in this model).`);
@@ -335,12 +355,15 @@
     return { prop: q, op: op === "=" ? "=" : "contains", value: String(text).replace(/^"|"$/g, "") };
   }
 
+  // storey → element: the chain the model uses for an element's storey (doors and windows reach theirs through the opening they fill)
+  const ON_STOREY = "(b2kg:contains|b2kg:aggregates|b2kg:nests|b2kg:hasOpening|^b2kg:fills|b2kg:coveredBy|b2kg:hasPort)+";
   function compile(P) {
     const L = [];
     const vars = ["?element", "?name", "?class"];
-    const propPat = (v, q) => (q.attr ? `?element ${q.pred} ${v} .` : `{ ?element b2kg:hasPropertySet/b2kg:hasProperty ${v}p } UNION { ?element b2kg:isTypedBy/b2kg:hasPropertySet/b2kg:hasProperty ${v}p }\n  ${v}p b2kg:propertyName ${lit(q.name)} ; b2kg:value ${v} .\n  ${v}p ^b2kg:hasProperty/rdfs:label ${lit(q.pset)} .`);
-    L.push(P.classes ? `?element b2kg:ifcClass ?class ; rdfs:label ?name .\n  ${values(P.classes).replace("?_in", "?class")}` : `?element a bot:Element ; b2kg:ifcClass ?class ; rdfs:label ?name .`);
-    if (P.storey) L.push(`?storey b2kg:stepId ${P.storey.ifcId} .\n  { ?storey b2kg:contains ?element } UNION { ?storey b2kg:aggregates ?element } UNION { ?storey b2kg:aggregates/b2kg:contains ?element }`);
+    // occurrence property, else the type's (IFC: the occurrence value overrides the type value), so no value is counted twice
+    const propPat = (v, q) => (q.attr ? `?element ${q.pred} ${v} .` : `{ ?element b2kg:hasPropertySet ${v}s } UNION { ?element b2kg:isTypedBy/b2kg:hasPropertySet ${v}s FILTER NOT EXISTS { ?element b2kg:hasPropertySet ${v}o . ${v}o rdfs:label ${lit(q.pset)} ; b2kg:hasProperty/b2kg:propertyName ${lit(q.name)} } }\n  ${v}s rdfs:label ${lit(q.pset)} ; b2kg:hasProperty ${v}p .\n  ${v}p b2kg:propertyName ${lit(q.name)} ; b2kg:value ${v} .`);
+    L.push(P.classes ? `?element b2kg:ifcClass ?class ; rdfs:label ?name .\n  ${values(P.classes).replace("?_in", "?class")}` : `?element a b2kg:Element ; b2kg:ifcClass ?class ; rdfs:label ?name .`);
+    if (P.storey) L.push(`?storey b2kg:stepId ${P.storey.ifcId} ; ${ON_STOREY} ?element .`);
     if (P.space) L.push(`?space b2kg:contains ?element ; b2kg:stepId ?spaceId .\n  ${values(P.space.map((s) => s.ifcId)).replace("?_in", "?spaceId").replace(/"/g, "")}`);
     if (P.materials) L.push(`{ ?element b2kg:hasMaterial ?mat } UNION { ?element b2kg:isTypedBy/b2kg:hasMaterial ?mat }\n  ?mat b2kg:stepId ?matId ; rdfs:label ?material .\n  ${values(P.materials.map((x) => x.ifcId)).replace("?_in", "?matId").replace(/"/g, "")}`);
     if (P.systems) L.push(`?element b2kg:memberOf ?sys . ?sys b2kg:stepId ?sysId ; rdfs:label ?system .\n  ${values(P.systems.map((x) => x.ifcId)).replace("?_in", "?sysId").replace(/"/g, "")}`);
@@ -363,7 +386,7 @@
     if (P.order) { L.push(propPat("?rank", P.order.prop)); vars.push("?rank"); }
     if (P.agg?.prop) L.push(propPat("?q", P.agg.prop));
     const groupVar = { storey: "?storeyName", class: "?class", type: "?typeName", material: "?material", system: "?system" }[P.groupBy];
-    if (P.groupBy === "storey") L.push("OPTIONAL { ?_st b2kg:ifcClass \"IfcBuildingStorey\" ; rdfs:label ?storeyName . { ?_st b2kg:contains ?element } UNION { ?_st b2kg:aggregates ?element } UNION { ?_st b2kg:aggregates/b2kg:contains ?element } }");
+    if (P.groupBy === "storey") L.push(`OPTIONAL { ?_st b2kg:ifcClass "IfcBuildingStorey" ; rdfs:label ?storeyName ; ${ON_STOREY} ?element . }`);
     if (P.groupBy === "type") L.push("OPTIONAL { ?element b2kg:isTypedBy/rdfs:label ?typeName }");
     if (P.groupBy === "material" && !P.materials) L.push("OPTIONAL { { ?element b2kg:hasMaterial/rdfs:label ?material } UNION { ?element b2kg:isTypedBy/b2kg:hasMaterial/rdfs:label ?material } }");
     if (P.groupBy === "system" && !P.systems) L.push("OPTIONAL { ?element b2kg:memberOf ?_g . ?_g b2kg:kind \"System\" ; rdfs:label ?system }");
@@ -380,7 +403,7 @@
   /** Translate a question. Returns { ok, query, interpretation:[...], notes:[...] } or { ok:false, message, suggestions }. */
   function translate(question, m) {
     const raw = String(question || "").trim();
-    const t = raw.toLowerCase();
+    const t = raw.toLowerCase().replace(/[\s?!.]+$/, "");
     const notes = [];
     if (!raw) return { ok: false, message: "Type a question.", suggestions: examples() };
 
@@ -448,6 +471,11 @@
   ?o rdfs:label ?other .
   VALUES ?_in { ${sp.map((s) => s.ifcId).join(" ")} }
 }` };
+    }
+
+    // number of storeys (“how many floors / levels does the building have”)
+    if (/\b(how many|number of|count)\b/.test(t) && /\b(storeys|stories|floors|levels)\b/.test(t) && !findClasses(t) && !GENERIC.test(t) && !/\b(per|each|every)\b/.test(t)) {
+      return { ok: true, interpretation: ["number of storeys (IfcBuildingStorey)"], notes, query: `SELECT (COUNT(DISTINCT ?storey) AS ?count) WHERE {\n  ?storey b2kg:ifcClass "IfcBuildingStorey" .\n}` };
     }
 
     // everything else: compositional planner (class × location × material × system × property conditions × missing × aggregation)

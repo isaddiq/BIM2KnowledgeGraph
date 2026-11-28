@@ -292,6 +292,7 @@
     $("legend").classList.add("collapsed");
     $("btnExport").disabled = false;
     $("fileChip").hidden = false;
+    $("btnClose").hidden = false;
     $("fileName").textContent = model.meta.fileName;
     $("schemaPill").textContent = model.meta.schema || "IFC";
     $("fileMeta").textContent = `${bytes(model.meta.fileSize)} · ${(model.meta.entityCount || 0).toLocaleString()} instances · ${(model.meta.loadMs / 1000).toFixed(1)} s`;
@@ -316,6 +317,32 @@
     if (opts.select) { const n = [...model.nodes.values()].find((x) => x.guid === opts.select || x.id === opts.select || "#" + x.ifcId === opts.select); if (n) setTimeout(() => goTo(n.id), 600); }
     const inferred = model.meta.counts.inferred;
     toast(`Knowledge graph ready: ${model.meta.counts.nodes.toLocaleString()} nodes, ${model.meta.counts.edges.toLocaleString()} edges${inferred ? ` (${inferred.toLocaleString()} inferred)` : ""}`);
+  }
+
+  /** Close the open model: free it, reset every view and panel, and return to the start page. */
+  function closeModel() {
+    if (!state.model) return;
+    const name = state.model.meta.fileName;
+    hideCtx();
+    if (state.viewer) { state.viewer.dispose(); state.viewer = null; }
+    closeViewer();
+    Object.assign(state, { model: null, graph: null, analysis: null, health: null, healthIndex: new Map(), selection: null, selectedEdge: null, pathStart: null, queryResults: null, sourceBytes: null, workspace: "explore", drawerTab: "overview" });
+    if (KG.Panels) KG.Panels.onModel(null);
+    renderer.marked = new Set();
+    renderer.pos.clear();
+    renderer.setData({ nodes: [], links: [] }, { fit: false });
+    document.querySelectorAll(".needs-model").forEach((el) => (el.hidden = true));
+    document.querySelectorAll('.rail-tab:not([data-pane="lens"])').forEach((el) => (el.disabled = true));
+    setPane("lens");
+    for (const id of ["searchBox", "viewStats", "stageTools", "legend", "fileChip", "wsNav", "btnClose"]) $(id).hidden = true;
+    $("btnExport").disabled = true;
+    $("exportMenu").classList.remove("open");
+    $("drawer").classList.add("collapsed");
+    document.title = BASE_TITLE;
+    renderInspector();
+    renderLensList();
+    showStart(true);
+    toast(`Closed ${name}. Open another IFC file or pick a sample.`);
   }
 
   function syncControls() {
@@ -1820,6 +1847,7 @@
   function wire() {
     const fileInput = $("fileInput");
     $("btnOpen").onclick = () => fileInput.click();
+    $("btnClose").onclick = () => closeModel();
     $("dropZone").onclick = (e) => {
       if (e.target.closest("[data-sample]")) return;
       fileInput.click();
@@ -2408,6 +2436,7 @@
   }
 
   // ── Boot ───────────────────────────────────────────────────────────────
+  const BASE_TITLE = document.title;
   function boot() {
     initRenderer();
     wire();
@@ -2437,5 +2466,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 
-  KG.App = { setWorkspace, closeViewer, state, loadFromText, loadSample, rebuild, setLens, runQuery, select, selectEdge, goTo, exploreNeighborhood, pathAction, icon, showStart, showSubgraph, toast, openDrawer, renderDrawer, renderDrawerTabs, renderFilters, renderInspector, renderExportMenu, doExport, buildSearchIndex, productIdsFor, toggleViewer, esc, fmt, pct, kv, sec, hbars, readFile, get renderer() { return renderer; } };
+  KG.App = { setWorkspace, closeViewer, closeModel, state, loadFromText, loadSample, rebuild, setLens, runQuery, select, selectEdge, goTo, exploreNeighborhood, pathAction, icon, showStart, showSubgraph, toast, openDrawer, renderDrawer, renderDrawerTabs, renderFilters, renderInspector, renderExportMenu, doExport, buildSearchIndex, productIdsFor, toggleViewer, esc, fmt, pct, kv, sec, hbars, readFile, get renderer() { return renderer; } };
 })((window.KG = window.KG || {}));

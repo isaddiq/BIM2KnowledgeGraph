@@ -64,7 +64,7 @@
     P.sparql.session = null;
     P.sparql.result = null;
     P.sparql.nlResult = null;
-    P.sparql.query = KG.Sparql.templates(m)[0].query;
+    P.sparql.query = m ? KG.Sparql.templates(m)[0].query : "";
     P.coverage = null;
     P.validation = null;
     P.compare = null;
@@ -75,7 +75,7 @@
     P.bench = null;
     P.timeseries = [];
     P.tsInfo = null;
-    P.exp.profile = m.nodes.size > 20000 ? "semantic" : P.exp.profile;
+    if (m && m.nodes.size > 20000) P.exp.profile = "semantic";
   }
   function onViewer(v) {
     P.viewer = v;
