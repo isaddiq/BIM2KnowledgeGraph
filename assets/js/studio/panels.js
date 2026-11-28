@@ -40,7 +40,7 @@
     model: null,
     viewer: null,
     exp: { profile: "semantic", ontologies: new Set(KG.Vocab.ONTOLOGIES.filter((o) => o.default).map((o) => o.id)), includeDerived: true, includeCandidates: true, namedGraphs: true, statementProvenance: true, base: "" },
-    sparql: { session: null, profile: "full", query: "", result: null, busy: false, nl: "", nlResult: null, ai: loadAI() },
+    sparql: { session: null, profile: "full", query: "", result: null, statusFilter: null, busy: false, nl: "", nlResult: null, ai: loadAI() },
     coverage: null,
     validation: null,
     customShapes: null, // { name, text, bytes, result, error }
@@ -245,6 +245,8 @@
     for (const [p, ns] of Object.entries(KG.Vocab.NS)) if (v.startsWith(ns)) return p + ":" + v.slice(ns.length);
     return v;
   }
+  const STATUS_GROUPS = [["match", "Match"], ["non-match", "Non-match"], ["not evaluated", "Not evaluated"]];
+  const STATUS_PILL = { match: "ok", "non-match": "bad", "not evaluated": "gray" };
   function tabSparql() {
     const sp = P.sparql;
     const tpl = KG.Sparql.templates(P.model);
@@ -255,10 +257,16 @@
     else if (r && !r.ok) res = `<div class="errbox"><b>Query error</b><pre>${esc(r.error.message)}</pre>${r.error.hints.map((h) => `<div>• ${esc(h)}</div>`).join("")}</div>`;
     else if (r && r.kind === "ask") res = `<div class="toolbar"><b>ASK → ${r.value}</b><span class="muted">${r.ms.toFixed(1)} ms</span></div>`;
     else if (r) {
-      const rows = r.rows.slice(0, 500).map((row) => `<tr>${r.vars.map((v) => `<td>${cellHTML(row[v], s)}</td>`).join("")}</tr>`);
-      res = `<div class="toolbar" style="margin-top:10px"><b>${r.rows.length.toLocaleString()} result${r.rows.length === 1 ? "" : "s"}</b><span class="muted">${r.ms.toFixed(1)} ms${r.added ? ` · ${r.added} PREFIX lines added` : ""}${r.rows.length > 500 ? " · showing 500" : ""}</span><span class="grow"></span>
+      // review results (?status column): summary of the three groups; clicking one filters the table, exports keep every row
+      const review = r.vars.includes("status");
+      const sf = review ? sp.statusFilter : null;
+      const shown = sf ? r.rows.filter((row) => row.status?.value === sf) : r.rows;
+      const cell = (row, v) => (review && v === "status" && row.status ? `<span class="pill ${STATUS_PILL[row.status.value] || "gray"}">${esc(row.status.value)}</span>` : cellHTML(row[v], s));
+      const rows = shown.slice(0, 500).map((row) => `<tr>${r.vars.map((v) => `<td>${cell(row, v)}</td>`).join("")}</tr>`);
+      const summary = review ? `<div class="toolbar status-summary">${STATUS_GROUPS.map(([k, label]) => `<button class="chip${sf === k ? " on" : ""}" data-act="sq-status" data-v="${k}" title="${sf === k ? "Show all rows" : `Show only “${label}” rows`}">${label} <b>${r.rows.filter((row) => row.status?.value === k).length.toLocaleString()}</b></button>`).join('<span class="muted">·</span>')}${sf ? `<span class="muted small">showing ${shown.length.toLocaleString()} of ${r.rows.length.toLocaleString()} · click again to show all</span>` : ""}</div>` : "";
+      res = `<div class="toolbar" style="margin-top:10px"><b>${r.rows.length.toLocaleString()} result${r.rows.length === 1 ? "" : "s"}</b><span class="muted">${r.ms.toFixed(1)} ms${r.added ? ` · ${r.added} PREFIX lines added` : ""}${shown.length > 500 ? " · showing 500" : ""}</span><span class="grow"></span>
         <button class="btn sm" data-act="sq-graph">Show as graph</button><button class="btn sm" data-act="sq-csv">CSV</button><button class="btn sm" data-act="sq-json">JSON</button></div>
-        ${table(r.vars.map((v) => ({ label: "?" + v })), rows, { max: 340 })}`;
+        ${summary}${table(r.vars.map((v) => ({ label: "?" + v })), rows, { max: 340 })}`;
     }
     const nr = sp.nlResult;
     const src = nr?.source === "ai" ? `AI translator · ${nr.providerLabel}${nr.model ? " · " + nr.model : ""}` : "local translator";
@@ -302,6 +310,7 @@
     try {
       const s = await ensureSession();
       sp.result = KG.Sparql.run(s, sp.query);
+      sp.statusFilter = null;
     } catch (e) {
       sp.result = { ok: false, error: { message: e.message, hints: ["The Oxigraph engine is loaded from cdn.jsdelivr.net; check the network connection."] } };
     }
@@ -848,10 +857,19 @@
       case "sq-prefixes": P.sparql.query = Object.entries(KG.Vocab.NS).map(([p, n]) => `PREFIX ${p}: <${n}>`).join("\n") + "\n\n" + ($("sparqlText")?.value || P.sparql.query).replace(/^PREFIX[^\n]*\n/gim, ""); A.renderDrawer(); break;
       case "sq-csv": KG.Export.download(`${slug()}_sparql.csv`, KG.Sparql.toCSV(P.sparql.result), "text/csv"); break;
       case "sq-json": KG.Export.download(`${slug()}_sparql.srj`, KG.Sparql.toJSON(P.sparql.result), "application/sparql-results+json"); break;
+      case "sq-status": {
+        // keep unsaved editor text across the re-render
+        const ta = $("sparqlText");
+        if (ta) P.sparql.query = ta.value;
+        P.sparql.statusFilter = P.sparql.statusFilter === v ? null : v;
+        A.renderDrawer();
+        break;
+      }
       case "sq-graph": {
         const ids = new Set();
         const s = P.sparql.session;
-        for (const row of P.sparql.result.rows) for (const t of Object.values(row)) if (t?.type === "NamedNode" && s.back.has(t.value)) ids.add(s.back.get(t.value));
+        const sf = P.sparql.result.vars?.includes("status") ? P.sparql.statusFilter : null;
+        for (const row of P.sparql.result.rows) if (!sf || row.status?.value === sf) for (const t of Object.values(row)) if (t?.type === "NamedNode" && s.back.has(t.value)) ids.add(s.back.get(t.value));
         if (!ids.size) { A.toast("The results contain no graph nodes."); break; }
         A.showSubgraph(ids, `SPARQL result: ${ids.size} graph nodes.`, ids);
         break;

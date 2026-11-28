@@ -122,7 +122,9 @@
     }
     const score = (p) => (classes ? classes.reduce((s, c) => s + (p.classes.get(c) || 0), 0) : p.count);
     const rank = (p) => words.findIndex((w) => same(w, p.name));
-    cands.sort((a, b) => rank(a) - rank(b) || score(b) - score(a));
+    // same property name in several sets: the standard Pset_*Common first, then other Pset_ / Qto_ sets, then custom sets
+    const psetPref = (p) => (/^Pset_\w*Common$/.test(p.pset || "") ? 0 : /^(Pset_|Qto_)/.test(p.pset || "") ? 1 : 2);
+    cands.sort((a, b) => rank(a) - rank(b) || psetPref(a) - psetPref(b) || score(b) - score(a));
     return cands[0];
   }
   /** Unit metadata of a catalogue property (from one of its values). */
@@ -269,19 +271,25 @@
       if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (b2kg:Element)"); }
     }
     // explicit property conditions: “with <prop> <op> <value>”, “where <prop> is <value>”, “<prop> > 20 m2”
-    const condRe = /\b(?:with|where|having|whose)\s+(?:a |an |the )?([a-z][a-z ]*?)\s+((?:of\s+)?(?:greater than|more than|larger than|less than|smaller than|at least|at most|above|below|over|under|>=|<=|>|<)|=|is|equals?|of)\s+("[^"]+"|[\w.,²³-]+(?:\s*(?:m2|m²|m3|m³|mm|cm|m|kg|kw)(?![a-z0-9²³]))?)/g;
+    // Verbs of compliance (“meet / satisfy / comply with / rated”) read “of <value>” as a minimum (>=).
+    // Values may be a rating code: letters, optional space or hyphen, number (“ei 60”, “rei-120”, “fd30”).
+    const condRe = /\b(with|where|having|whose|have|has|meets?|satisf(?:y|ies)|compl(?:y|ies) with|rated)\s+(?:a |an |the |for |by )?(?!(?:no|not|any)\b)([a-z][a-z ]*?)\s+((?:of\s+)?(?:greater than|more than|larger than|less than|smaller than|at least|at most|above|below|over|under|>=|<=|>|<)|=|is|equals?|of)\s+("[^"]+"|[a-z]{1,4}[ -]?\d+(?:\.\d+)?(?![\w.])|[\w.,²³-]+(?:\s*(?:m2|m²|m3|m³|mm|cm|m|kg|kw|hours?|hrs?|h)(?![a-z0-9²³]))?)/g;
     for (const cm of t.matchAll(condRe)) {
-      const pname = cm[1].trim();
+      const pname = cm[2].trim();
       const q = findProperty(m, [pname, pname.replace(/ /g, "")], P.classes);
       if (!q) return { ok: false, message: `No property named “${pname}” exists in this model.`, suggestions: examples() };
       use(cm[0]);
-      const opText = cm[2].replace(/^of\s+(?=\S)/, "");
-      const op = OPS.find(([re]) => new RegExp("^" + re.source + "$").test(opText))[1];
-      P.conds.push(cond(m, q, op, cm[3], notes));
-      interp.push(`${q.key} ${op} ${cm[3]}`);
+      const opText = cm[3].replace(/^of\s+(?=\S)/, "");
+      let op = OPS.find(([re]) => new RegExp("^" + re.source + "$").test(opText))[1];
+      if (opText === "of" && /^(meets?|satisf|compl|rated)/.test(cm[1])) {
+        op = ">=";
+        notes.push(`“${cm[1]} … of ${cm[4]}” is read as ${q.key} at least ${cm[4]}.`);
+      }
+      P.conds.push(cond(m, q, op, cm[4], notes));
+      interp.push(`${q.key} ${op} ${cm[4]}`);
     }
     // “with <prop> <value>” without an operator: longest leading word sequence that names a property
-    for (const wm of t.matchAll(/\b(?:with|having|whose|where)\s+(?:a |an |the )?([a-z][\w ]*?)\s+("[^"]+"|[a-z0-9][\w.,-]*)(?=\s+(?:on|in|and|per|by|that|which)\b|\?|$)/g)) {
+    for (const wm of t.matchAll(/\b(?:with|having|whose|where)\s+(?:a |an |the )?([a-z][\w ]*?)\s+("[^"]+"|[a-z]{1,4}[ -]\d+(?:\.\d+)?|[a-z0-9][\w.,-]*)(?=\s+(?:on|in|and|per|by|that|which)\b|\?|$)/g)) {
       const words = (wm[1] + " " + wm[2]).split(" ");
       for (let k = words.length - 1; k >= 1; k--) {
         const pname = words.slice(0, k).join(" ");
@@ -314,6 +322,11 @@
     }
     const bad = P.conds.find((c) => c.error);
     if (bad) return { ok: false, message: bad.error, suggestions: examples() };
+    if (reviewMode(P)) {
+      notes.push(`Review: every candidate ${P.agg ? "is counted in one of three groups" : "is listed with a ?status"}: “match” (every condition holds), “non-match” (at least one condition fails), “not evaluated” (no condition fails, but at least one cannot be decided: the property is missing or empty, a boolean is neither true nor false, or the value cannot be compared). Missing data is never counted as a failure.${P.agg ? " ?count is the number of matches; ?nonMatching and ?notEvaluated are given beside it." : ""}`);
+    }
+    if (P.conds.some((c) => c.kind === "text")) notes.push("Text equality ignores case, spaces and punctuation (“EI-60” = “ei 60”). A text value without any digit is not evaluated against a value that has one.");
+    if (P.conds.some((c) => c.kind === "textnum")) notes.push("Text-number rule: a comparison on a text property compares the number inside the text. The value must contain exactly one number and no hour unit (h, hr, hour), and when the threshold has a letter code before its number (e.g. “EI 60”) the value's code must be the same (“E 60” or “REI 60” against “EI 60” is left for a person to decide). Anything else is not evaluated.");
     if (!P.classes && !P.generic && !P.materials && !P.systems && !P.conds.length) return null;
     if (!P.classes && !P.generic) { P.generic = true; interp.unshift("all physical elements (b2kg:Element)"); }
     // coverage: every content word must be explained by a slot, a matched name or a function word.
@@ -334,8 +347,9 @@
     const isBool = [...q.datatypes].some((d) => /BOOLEAN|IfcBoolean|IfcLogical/i.test(d));
     if (isBool) {
       const v = /^(true|yes|1|t)$/i.test(String(text).replace(/"/g, ""));
-      return { prop: q, op: "=", value: v };
+      return { prop: q, op: "=", value: v, kind: "bool" };
     }
+    if (HOURS.test(String(text))) return { error: `“${text}” is given in hours; durations are not compared by the local translator, so ${q.key} is not evaluated against it.` };
     const num = parseNumber(String(text));
     const isNum = q.min !== Infinity && [...q.datatypes].some((d) => /Measure|Quantity|REAL|INTEGER|IfcReal|IfcInteger|IfcCount/i.test(d));
     if (num && isNum) {
@@ -350,9 +364,46 @@
         value = (num.value * scale) / pu.scale;
         if (Math.abs(value - num.value) > 1e-12) notes.push(`${num.text} = ${+value.toPrecision(10)} ${pu.symbol} (the unit of ${q.key} in this model).`);
       } else if (pu?.symbol) notes.push(`No unit given for ${num.value}; compared in the property's unit (${pu.symbol}).`);
-      return { prop: q, op, value };
+      return { prop: q, op, value, kind: "num" };
     }
-    return { prop: q, op: op === "=" ? "=" : "contains", value: String(text).replace(/^"|"$/g, "") };
+    const value = String(text).replace(/^"|"$/g, "");
+    if (op === "=") {
+      // normalised text: lowercase, letters and digits only (“EI-60” = “ei 60”)
+      const key = value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+      if (!key) return { error: `“${value}” contains no letters or digits, so it cannot be compared with ${q.key}.` };
+      return { prop: q, op, value, kind: "text", key, needsDigit: /\d/.test(key) };
+    }
+    // >, >=, <, <= on a text property: the single number inside the text (text-number rule)
+    const nums = value.match(/\d+(?:\.\d+)?/g) || [];
+    if (nums.length !== 1) return { error: `“${value}” must contain exactly one number to be compared with the text property ${q.key}.` };
+    const code = (/([a-z]*)[ -]?\d/i.exec(value)[1] || "").toLowerCase();
+    return { prop: q, op, value, kind: "textnum", num: +nums[0], code };
+  }
+  const HOURS = /\d\s*(?:h|hr|hrs|hour|hours)(?![a-z])/i;
+
+  /** Plan in review mode: conditions classify every candidate instead of filtering (lists and counts). */
+  const reviewMode = (P) => P.conds.length > 0 && !P.order && (!P.agg || P.agg.fn === "COUNT");
+
+  /** SPARQL expression for one condition on ?v → "pass" | "fail" | "unknown" (unbound or type errors → "unknown"). */
+  function condState(c, v) {
+    const S = `STR(${v})`;
+    let e;
+    if (c.kind === "bool" || typeof c.value === "boolean") {
+      const T = `LCASE(${S})`;
+      const [yes, no] = c.value ? ['"pass"', '"fail"'] : ['"fail"', '"pass"'];
+      e = `IF(${T} IN ("true", "t", "yes", "1"), ${yes}, IF(${T} IN ("false", "f", "no", "0"), ${no}, "unknown"))`;
+    } else if (c.kind === "num" || typeof c.value === "number") {
+      e = `IF(${v} ${c.op} ${c.value}, "pass", "fail")`;
+    } else if (c.kind === "textnum") {
+      const ok = [`REGEX(${S}, "^[^0-9]*[0-9]+([.][0-9]+)?[^0-9]*$")`, `!REGEX(${S}, "[0-9] *(h|hr|hrs|hour|hours)([^a-z]|$)", "i")`];
+      if (c.code) ok.push(`LCASE(REPLACE(${S}, "^[^0-9]*?([A-Za-z]*)[ -]?[0-9]+([.][0-9]+)?[^0-9]*$", "$1")) = ${lit(c.code)}`);
+      const N = `xsd:double(REPLACE(${S}, "^[^0-9]*([0-9]+([.][0-9]+)?)[^0-9]*$", "$1"))`;
+      e = `IF(${ok.join(" && ")}, IF(${N} ${c.op} ${c.num}, "pass", "fail"), "unknown")`;
+    } else {
+      const K = `REPLACE(LCASE(${S}), "[^a-z0-9]", "")`;
+      e = `IF(STRLEN(${K}) = 0${c.needsDigit ? ` || !REGEX(${S}, "[0-9]")` : ""}, "unknown", IF(${K} = ${lit(c.key)}, "pass", "fail"))`;
+    }
+    return `COALESCE(${e}, "unknown")`;
   }
 
   // storey → element: the chain the model uses for an element's storey (doors and windows reach theirs through the opening they fill)
@@ -367,15 +418,26 @@
     if (P.space) L.push(`?space b2kg:contains ?element ; b2kg:stepId ?spaceId .\n  ${values(P.space.map((s) => s.ifcId)).replace("?_in", "?spaceId").replace(/"/g, "")}`);
     if (P.materials) L.push(`{ ?element b2kg:hasMaterial ?mat } UNION { ?element b2kg:isTypedBy/b2kg:hasMaterial ?mat }\n  ?mat b2kg:stepId ?matId ; rdfs:label ?material .\n  ${values(P.materials.map((x) => x.ifcId)).replace("?_in", "?matId").replace(/"/g, "")}`);
     if (P.systems) L.push(`?element b2kg:memberOf ?sys . ?sys b2kg:stepId ?sysId ; rdfs:label ?system .\n  ${values(P.systems.map((x) => x.ifcId)).replace("?_in", "?sysId").replace(/"/g, "")}`);
+    // conditions: review mode classifies every candidate (OPTIONAL value + state); filter mode keeps only "pass".
+    // Both use the same state expression, so they compare values the same way.
+    const review = reviewMode(P);
+    const states = [];
     P.conds.forEach((c, i) => {
       const v = `?c${i}`;
-      L.push(propPat(v, c.prop));
-      if (typeof c.value === "boolean") L.push(`FILTER (${v} = ${c.value})`);
-      else if (typeof c.value === "number") L.push(`FILTER (${v} ${c.op} ${c.value})`);
-      else if (c.op === "contains") L.push(`FILTER (CONTAINS(LCASE(STR(${v})), ${lit(c.value.toLowerCase())}))`);
-      else L.push(`FILTER (LCASE(STR(${v})) = ${lit(c.value.toLowerCase())})`);
+      if (review) {
+        L.push(`OPTIONAL { ${propPat(v, c.prop)} }`);
+        L.push(`BIND (${condState(c, v)} AS ?state${i})`);
+        states.push(`?state${i}`);
+      } else {
+        L.push(propPat(v, c.prop));
+        L.push(`FILTER (${condState(c, v)} = "pass")`);
+      }
       if (!P.agg) vars.push(v);
     });
+    if (review) {
+      L.push(`BIND (IF(${states.map((s) => `${s} = "fail"`).join(" || ")}, "non-match", IF(${states.map((s) => `${s} = "unknown"`).join(" || ")}, "not evaluated", "match")) AS ?status)`);
+      if (!P.agg) { vars.unshift("?status"); vars.splice(4, 0, "?globalId"); L.push("OPTIONAL { ?element b2kg:globalId ?globalId }"); }
+    }
     for (const mi of P.missing) {
       if (mi.kind === "material") L.push("MINUS { ?element b2kg:hasMaterial ?_m }\n  MINUS { ?element b2kg:isTypedBy/b2kg:hasMaterial ?_m }");
       if (mi.kind === "type") L.push("FILTER NOT EXISTS { ?element b2kg:isTypedBy ?_t }");
@@ -391,13 +453,20 @@
     if (P.groupBy === "material" && !P.materials) L.push("OPTIONAL { { ?element b2kg:hasMaterial/rdfs:label ?material } UNION { ?element b2kg:isTypedBy/b2kg:hasMaterial/rdfs:label ?material } }");
     if (P.groupBy === "system" && !P.systems) L.push("OPTIONAL { ?element b2kg:memberOf ?_g . ?_g b2kg:kind \"System\" ; rdfs:label ?system }");
     const where = "WHERE {\n  " + L.join("\n  ") + "\n}";
+    if (P.agg && review) {
+      // one row per candidate element (and group), then the three groups side by side; ?count = matches
+      const g = groupVar ? " " + groupVar : "";
+      const sum = (s, as) => `(SUM(IF(?status = "${s}", 1, 0)) AS ?${as})`;
+      return `SELECT${g} ${sum("match", "count")} ${sum("non-match", "nonMatching")} ${sum("not evaluated", "notEvaluated")} WHERE {\n  { SELECT DISTINCT ?element ?status${g} ${where.replace(/\n/g, "\n  ")} }\n}${groupVar ? ` GROUP BY ${groupVar} ORDER BY ${groupVar}` : ""}`;
+    }
     if (P.agg) {
       const expr = P.agg.fn === "COUNT" ? "(COUNT(DISTINCT ?element) AS ?count)" : `(${P.agg.fn}(?q) AS ?${P.agg.fn === "SUM" ? "total" : "average"}) (COUNT(DISTINCT ?element) AS ?elements)`;
       const unitNote = P.agg.unit?.symbol ? ` # ${P.agg.prop.key} in ${P.agg.unit.symbol}` : "";
       return `SELECT ${groupVar ? groupVar + " " : ""}${expr} ${where}${groupVar ? ` GROUP BY ${groupVar} ORDER BY ${groupVar}` : ""}${unitNote}`;
     }
     if (groupVar && !vars.includes(groupVar)) vars.push(groupVar);
-    return `SELECT DISTINCT ${vars.join(" ")} ${where}${P.order ? ` ORDER BY ${P.order.dir}(?rank) LIMIT ${P.limit}` : " ORDER BY ?class ?name LIMIT 2000"}`;
+    const orderBy = review ? ' ORDER BY (IF(?status = "match", 0, IF(?status = "non-match", 1, 2))) ?class ?name LIMIT 2000' : " ORDER BY ?class ?name LIMIT 2000";
+    return `SELECT DISTINCT ${vars.join(" ")} ${where}${P.order ? ` ORDER BY ${P.order.dir}(?rank) LIMIT ${P.limit}` : orderBy}`;
   }
 
   /** Translate a question. Returns { ok, query, interpretation:[...], notes:[...] } or { ok:false, message, suggestions }. */

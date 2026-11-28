@@ -176,6 +176,10 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 11px; line-hei
 
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; font-size: 11.5px; line-height: 18px; border-radius: 9px; color: var(--accent); background: var(--accent-soft); white-space: nowrap; font-weight: 500; }
 .pill.gray { color: var(--ink-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.pill.ok { color: var(--ok); background: var(--ok-soft); }
+.pill.bad { color: var(--danger); background: var(--danger-soft); }
+.status-summary { margin-top: 6px; gap: 6px; }
+.status-summary .chip b { font-weight: 600; color: var(--ink); }
 
 /* ---------- Top bar ---------- */
 .kg-top {
