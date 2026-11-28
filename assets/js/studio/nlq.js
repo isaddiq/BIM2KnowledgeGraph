@@ -4,6 +4,8 @@
  * classes, materials, systems and elements are resolved against the loaded
  * model. The generated query is always shown and executed on the real graph.
  * Unmatched questions and unresolved names are reported, never guessed.
+ * Optional AI translator for other questions: Claude, OpenAI, Gemini or any OpenAI-compatible
+ * endpoint, with the user's own key and any model name.
  */
 (function (KG) {
   "use strict";
@@ -458,14 +460,23 @@
     return ["Show all walls on the second floor", "How many doors are on the ground floor?", "External walls made of concrete with a width of more than 300 mm", "Total net floor area per storey", "Which elements have no classification?", "Top 5 largest spaces", "Which rooms are connected by door D102?", "Which building components contain concrete?", "Which equipment belongs to the HVAC system?", "Which elements have missing material?", "Which walls are missing FireRating?", "Which rooms are connected to the elevator?", "Which components have the highest quantities of steel?", "Rooms adjacent to Office 101"];
   }
 
-  // ── Optional: Claude as translator (user's own API key, off by default) ──
+  // ── Optional: AI translator (user's own endpoint, key and model; off by default) ──
+  // Providers: Anthropic (Claude), OpenAI, Google Gemini, and any OpenAI-compatible endpoint
+  // (OpenRouter, Azure OpenAI, Mistral, Groq, DeepSeek, Together, Ollama, LM Studio, vLLM …).
   // Sent: the question and a schema summary (prefixes, predicates, class / storey / space / material /
   // system names, property names). Not sent: the IFC file or any element data. The returned query is
   // executed on the local graph; only the query result is shown as the answer.
+  const PROVIDERS = {
+    anthropic: { label: "Claude (Anthropic)", endpoint: "https://api.anthropic.com", model: "claude-opus-5-5", keyHint: "sk-ant-…", keyRequired: true, models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
+    openai: { label: "OpenAI", endpoint: "https://api.openai.com/v1", model: "gpt-5-mini", keyHint: "sk-…", keyRequired: true, models: ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "o4-mini", "o3"] },
+    gemini: { label: "Google Gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash", keyHint: "AIza…", keyRequired: true, models: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"] },
+    compatible: { label: "OpenAI-compatible (any endpoint)", endpoint: "http://localhost:11434/v1", model: "", keyHint: "API key (optional for local servers)", keyRequired: false, models: [] },
+  };
   const AI = {
-    MODEL: "claude-opus-5-5",
-    SDK: "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.14.0/+esm",
-    _sdk: null, // tests may inject a stand-in
+    PROVIDERS,
+    MAX_TOKENS: 4096, // fits every current and older model; a query plus a sentence is far below it
+    _fetch: null, // tests may inject a stand-in for window.fetch
+    _plain: new Set(), // provider|endpoint|model combinations that rejected JSON mode: skip it next time
     SCHEMA: {
       type: "object",
       additionalProperties: false,
@@ -478,12 +489,6 @@
       },
     },
   };
-  async function sdk() {
-    if (AI._sdk) return AI._sdk;
-    const mod = await import(AI.SDK);
-    AI._sdk = mod.default || mod.Anthropic;
-    return AI._sdk;
-  }
   /** Compact, deterministic description of the loaded graph (stable across questions so it caches). */
   function schemaSummary(m) {
     const by = (arr, n) => arr.slice(0, n).join("; ");
@@ -511,47 +516,192 @@
       `Properties (set.name [datatype, unit; classes]):\n${props.join("\n")}`,
     ].join("\n");
   }
-  const INSTRUCTIONS = `You translate questions about one building information model into a single SPARQL 1.1 query over its knowledge graph, which is described below. Use only the prefixes, predicates, classes and names listed; never invent them. Prefer DISTINCT results with ?element ?name ?class columns for lists. Convert numeric thresholds into the unit listed for the property. If the graph does not contain what the question needs, set answerable to false and say what is missing instead of guessing. Answer with the JSON object only.`;
+  const INSTRUCTIONS = `You translate questions about one building information model into a single SPARQL 1.1 query over its knowledge graph, which is described below. Use only the prefixes, predicates, classes and names listed; never invent them. Prefer DISTINCT results with ?element ?name ?class columns for lists. Convert numeric thresholds into the unit listed for the property. If the graph does not contain what the question needs, set answerable to false and say what is missing instead of guessing.
+Answer with one JSON object only (no prose, no code fences) with exactly these keys:
+{"answerable": true or false, "sparql": "one SPARQL 1.1 SELECT or ASK query, empty when not answerable", "interpretation": "one sentence: how the question was mapped onto the graph", "reason": "when not answerable: what information is missing, otherwise empty"}`;
 
-  /** Translate with Claude. run(sparql) → { ok, error } executes on the local store (used for one repair round). */
-  async function aiTranslate(question, m, { apiKey, run }) {
-    const Anthropic = await sdk();
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-    const system = [{ type: "text", text: INSTRUCTIONS + "\n\n" + schemaSummary(m), cache_control: { type: "ephemeral" } }];
+  // ── endpoint handling: a base URL or a full request URL is accepted for every provider ──
+  const trimSlash = (u) => String(u || "").trim().replace(/\/+$/, "");
+  const splitUrl = (u) => { const i = u.indexOf("?"); return i < 0 ? [u, ""] : [u.slice(0, i), u.slice(i)]; };
+  const bareHost = (u) => { try { return new URL(u).pathname.replace(/\/+$/, "") === ""; } catch (e) { return false; } };
+  const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
+  const isAzure = (u) => /\.(openai\.azure\.com|azure-api\.net|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$/i.test(hostOf(u));
+  function anthropicUrl(endpoint, suffix) {
+    let [path, qs] = splitUrl(endpoint);
+    path = trimSlash(path).replace(/\/(messages|models)$/, "");
+    if (!/\/v1$/.test(path)) path += "/v1";
+    return path + suffix + qs;
+  }
+  function openaiUrl(endpoint, suffix) {
+    let [path, qs] = splitUrl(endpoint);
+    path = trimSlash(path).replace(/\/(chat\/completions|completions|models)$/, "");
+    if (bareHost(path)) path += "/v1";
+    return path + suffix + qs;
+  }
+  function geminiUrl(endpoint, model) {
+    let [path, qs] = splitUrl(endpoint);
+    path = trimSlash(path).replace(/\/(models|tunedModels)\/[^/]+:\w+$/, "").replace(/\/models$/, "");
+    if (bareHost(path)) path += "/v1beta";
+    if (model == null) return path + "/models" + (qs ? qs + "&" : "?") + "pageSize=1000";
+    const id = model.replace(/^models\//, "");
+    return path + (id.includes("/") ? "/" + id : "/models/" + id) + ":generateContent" + qs;
+  }
+
+  /** Effective settings: unknown provider → anthropic; empty endpoint / model → the provider's default. */
+  function resolve(cfg = {}) {
+    const provider = PROVIDERS[cfg.provider] ? cfg.provider : "anthropic";
+    const D = PROVIDERS[provider];
+    return { provider, endpoint: trimSlash(cfg.endpoint) || D.endpoint, model: String(cfg.model || "").trim() || D.model, key: String(cfg.key || "").trim() };
+  }
+  function authHeaders(r, json) {
+    const h = json ? { "content-type": "application/json" } : {};
+    if (r.provider === "anthropic") return Object.assign(h, { "x-api-key": r.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
+    if (r.provider === "gemini") return Object.assign(h, { "x-goog-api-key": r.key });
+    if (r.key) { if (isAzure(r.endpoint)) h["api-key"] = r.key; else h.authorization = "Bearer " + r.key; }
+    return h;
+  }
+  /** One chat request. jsonMode asks the provider for structured / JSON output; plain mode relies on the instructions only. */
+  function buildRequest(r, system, messages, jsonMode) {
+    const headers = authHeaders(r, true);
+    if (r.provider === "anthropic") {
+      const body = { model: r.model, max_tokens: AI.MAX_TOKENS, system: jsonMode ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system, messages: messages.map((x) => ({ role: x.role, content: x.content })) };
+      if (jsonMode) body.output_config = { format: { type: "json_schema", schema: AI.SCHEMA } };
+      return { url: anthropicUrl(r.endpoint, "/messages"), headers, body };
+    }
+    if (r.provider === "gemini") {
+      const contents = messages.map((x, i) => ({ role: x.role === "assistant" ? "model" : "user", parts: [{ text: !jsonMode && i === 0 ? system + "\n\nQuestion: " + x.content : x.content }] }));
+      const body = { contents };
+      if (jsonMode) Object.assign(body, { systemInstruction: { parts: [{ text: system }] }, generationConfig: { responseMimeType: "application/json" } });
+      return { url: geminiUrl(r.endpoint, r.model), headers, body };
+    }
+    // OpenAI and OpenAI-compatible chat completions
+    const body = { model: r.model, messages: [{ role: "system", content: system }, ...messages.map((x) => ({ role: x.role, content: x.content }))] };
+    if (r.provider === "compatible") body.max_tokens = AI.MAX_TOKENS; // OpenAI reasoning models reject max_tokens; their default limit is ample
+    if (jsonMode) body.response_format = r.provider === "openai" ? { type: "json_schema", json_schema: { name: "sparql_translation", strict: true, schema: AI.SCHEMA } } : { type: "json_object" };
+    return { url: openaiUrl(r.endpoint, "/chat/completions"), headers, body };
+  }
+  /** Normalised reply: { text, model, stop: "ok" | "length" | "refusal", detail }. */
+  function parseReply(r, d) {
+    if (r.provider === "anthropic") {
+      const text = (d.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+      return { text, model: d.model || r.model, stop: d.stop_reason === "max_tokens" ? "length" : d.stop_reason === "refusal" ? "refusal" : "ok", detail: d.stop_details?.explanation };
+    }
+    if (r.provider === "gemini") {
+      if (d.promptFeedback?.blockReason) return { text: "", model: r.model, stop: "refusal", detail: "blocked: " + d.promptFeedback.blockReason };
+      const c = (d.candidates || [])[0] || {};
+      const text = (c.content?.parts || []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+      const fr = c.finishReason || "";
+      return { text, model: d.modelVersion || r.model, stop: fr === "MAX_TOKENS" ? "length" : /SAFETY|RECITATION|BLOCKLIST|PROHIBITED|SPII/.test(fr) ? "refusal" : "ok", detail: fr };
+    }
+    const c = (d.choices || [])[0] || {};
+    const msg = c.message || {};
+    const text = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.map((p) => p.text || "").join("") : "";
+    if (msg.refusal) return { text, model: d.model || r.model, stop: "refusal", detail: msg.refusal };
+    return { text, model: d.model || r.model, stop: c.finish_reason === "length" ? "length" : c.finish_reason === "content_filter" ? "refusal" : "ok" };
+  }
+
+  const doFetch = (url, opts) => (AI._fetch || globalThis.fetch.bind(globalThis))(url, opts);
+  const errText = (d, raw) => (d && (d.error?.message || (typeof d.error === "string" && d.error) || d.message || d.detail)) || String(raw || "").slice(0, 300);
+  const keyRejected = (status, msg) => status === 401 || status === 403 || /api[ _-]?key (not valid|invalid)|invalid[ _-]api[ _-]key|incorrect api key|unauthori[sz]ed|authentication/i.test(msg);
+  function httpMessage(status, d, raw) {
+    const msg = errText(d, raw);
+    if (keyRejected(status, msg)) return `The API key was rejected (HTTP ${status}): ${msg}`;
+    if (status === 429) return `Rate limited or out of quota (HTTP 429): ${msg}`;
+    if (status === 404) return `Not found (HTTP 404); check the endpoint URL and the model name: ${msg}`;
+    return `API error ${status}: ${msg}`;
+  }
+  const networkMessage = (url, e) => `Could not reach ${hostOf(url)} (${e.message || e}). Check the endpoint URL and the network. The endpoint must also accept requests from a web page (CORS); for a local server allow this site's origin, e.g. OLLAMA_ORIGINS for Ollama.`;
+
+  /** POST one chat request; when the provider rejects JSON mode (400 / 422), retry once in plain mode and remember that. */
+  async function chat(r, system, messages) {
+    const tag = `${r.provider}|${r.endpoint}|${r.model}`;
+    let jsonMode = !AI._plain.has(tag);
+    for (;;) {
+      const req = buildRequest(r, system, messages, jsonMode);
+      let resp;
+      try { resp = await doFetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body) }); }
+      catch (e) { return { ok: false, message: networkMessage(req.url, e) }; }
+      const raw = await resp.text();
+      let d = null;
+      try { d = JSON.parse(raw); } catch (e) {}
+      if (!resp.ok) {
+        if (jsonMode && (resp.status === 400 || resp.status === 422) && !keyRejected(resp.status, errText(d, raw))) { AI._plain.add(tag); jsonMode = false; continue; }
+        return { ok: false, message: httpMessage(resp.status, d, raw) };
+      }
+      if (!d) return { ok: false, message: `${hostOf(req.url)} did not answer with JSON; check that the endpoint is a ${PROVIDERS[r.provider].label} API URL.` };
+      return Object.assign({ ok: true, jsonMode }, parseReply(r, d));
+    }
+  }
+
+  /** The model's answer as { answerable, sparql, interpretation, reason }, tolerant of fences, <think> blocks and bare queries. */
+  function extractAnswer(text) {
+    const t = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const tries = [t];
+    const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+    if (fence) tries.push(fence[1]);
+    const i = t.indexOf("{"), j = t.lastIndexOf("}");
+    if (i >= 0 && j > i) tries.push(t.slice(i, j + 1));
+    for (const c of tries) {
+      try {
+        const o = JSON.parse(c.trim());
+        if (o && typeof o === "object" && !Array.isArray(o)) {
+          const sparql = String(o.sparql ?? o.query ?? "").replace(/^```(?:sparql)?\s*|```\s*$/gi, "").trim();
+          const answerable = o.answerable == null ? !!sparql : o.answerable === true || /^(true|yes)$/i.test(String(o.answerable));
+          return { answerable, sparql, interpretation: String(o.interpretation || ""), reason: String(o.reason || "") };
+        }
+      } catch (e) {}
+    }
+    // no JSON object: accept a bare query (```sparql fence, or the whole reply)
+    const q = /```(?:sparql)?\s*((?:PREFIX|BASE|SELECT|ASK)\b[\s\S]*?)```/i.exec(t) || /^((?:PREFIX|BASE|SELECT|ASK)\b[\s\S]*)$/i.exec(t);
+    return q ? { answerable: true, sparql: q[1].trim(), interpretation: "", reason: "", bare: true } : null;
+  }
+
+  /** Translate with the configured AI provider. cfg: { provider, endpoint, model, key, run }; run(sparql) → { ok, error } executes on the local store (one repair round). */
+  async function aiTranslate(question, m, cfg) {
+    const r = resolve(cfg);
+    const run = cfg.run;
+    const D = PROVIDERS[r.provider];
+    if (!r.model) return { ok: false, message: "Enter the model name for the AI translator." };
+    if (D.keyRequired && !r.key) return { ok: false, message: `Enter your ${D.label} API key.` };
+    const system = INSTRUCTIONS + "\n\n" + schemaSummary(m);
     const messages = [{ role: "user", content: question }];
     for (let attempt = 0; attempt < 2; attempt++) {
-      let resp;
-      try {
-        resp = await client.beta.messages.create({
-          model: AI.MODEL,
-          max_tokens: 16000,
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system,
-          messages,
-          output_config: { effort: "medium", format: { type: "json_schema", schema: AI.SCHEMA } },
-        });
-      } catch (e) {
-        const A = Anthropic;
-        const msg = A.AuthenticationError && e instanceof A.AuthenticationError ? "The API key was rejected." : A.RateLimitError && e instanceof A.RateLimitError ? "Rate limited by the API; try again shortly." : A.APIConnectionError && e instanceof A.APIConnectionError ? "Could not reach the Anthropic API (network)." : A.APIError && e instanceof A.APIError ? `API error ${e.status}: ${e.message}` : String(e.message || e);
-        return { ok: false, message: msg };
-      }
-      if (resp.stop_reason === "refusal") return { ok: false, message: "The model declined this request." + (resp.stop_details?.explanation ? " " + resp.stop_details.explanation : "") };
-      if (resp.stop_reason === "max_tokens") return { ok: false, message: "The model's answer was cut off (max_tokens)." };
-      const text = resp.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-      let out;
-      try { out = JSON.parse(text); } catch (e) { return { ok: false, message: "The model did not return valid JSON." }; }
-      if (!out.answerable || !out.sparql) return { ok: false, message: `Not answerable from this graph: ${out.reason || "no reason given"}`, ai: true };
+      const res = await chat(r, system, messages);
+      if (!res.ok) return { ok: false, message: res.message };
+      if (res.stop === "refusal") return { ok: false, message: "The model declined this request." + (res.detail ? " " + res.detail : "") };
+      if (res.stop === "length") return { ok: false, message: "The model's answer was cut off (output token limit)." };
+      const out = extractAnswer(res.text);
+      if (!out) return { ok: false, message: "The model returned neither the requested JSON object nor a SPARQL query." + (res.text ? ` It answered: “${res.text.slice(0, 200)}${res.text.length > 200 ? "…" : ""}”` : " The reply was empty.") };
+      if (!out.answerable || !out.sparql) return { ok: false, ai: true, message: `Not answerable from this graph: ${out.reason || "no reason given"}` };
       const check = run(out.sparql);
       if (!check.ok && attempt === 0) {
-        messages.push({ role: "assistant", content: resp.content });
-        messages.push({ role: "user", content: `The query failed in Oxigraph with: ${check.error}. Return a corrected query.` });
+        messages.push({ role: "assistant", content: res.text });
+        messages.push({ role: "user", content: `The query failed in Oxigraph with: ${check.error}. Return a corrected query in the same JSON object.` });
         continue;
       }
-      return { ok: check.ok, ai: true, model: resp.model, query: out.sparql, interpretation: [out.interpretation], notes: [`Query written by Claude (${resp.model}) from your question and the schema summary${attempt ? " after one correction" : ""}. The answer below is the result of running it on the graph; check the query before relying on it.`], message: check.ok ? undefined : `The generated query failed: ${check.error}` };
+      const who = `${D.label}, model ${res.model}`;
+      return { ok: check.ok, ai: true, provider: r.provider, model: res.model, query: out.sparql, interpretation: [out.interpretation || "query written by the AI translator"], notes: [`Query written by ${who} from your question and the schema summary${attempt ? " after one correction" : ""}${res.jsonMode ? "" : " (plain-text mode: this endpoint did not accept a JSON output setting)"}. The answer below is the result of running it on the graph; check the query before relying on it.`], message: check.ok ? undefined : `The generated query failed: ${check.error}` };
     }
     return { ok: false, message: "No valid query after one correction." };
   }
+  /** Model ids the endpoint offers (also a connection / key test). → { ok, models } or { ok: false, message }. */
+  async function listModels(cfg) {
+    const r = resolve(cfg);
+    if (r.provider === "openai" || r.provider === "compatible") { if (isAzure(r.endpoint)) return { ok: false, message: "Azure endpoints name a deployment in the URL; type the deployment name as the model." }; }
+    const url = r.provider === "anthropic" ? anthropicUrl(r.endpoint, "/models?limit=1000") : r.provider === "gemini" ? geminiUrl(r.endpoint, null) : openaiUrl(r.endpoint, "/models");
+    let resp;
+    try { resp = await doFetch(url, { method: "GET", headers: authHeaders(r, false) }); }
+    catch (e) { return { ok: false, message: networkMessage(url, e) }; }
+    const raw = await resp.text();
+    let d = null;
+    try { d = JSON.parse(raw); } catch (e) {}
+    if (!resp.ok) return { ok: false, message: httpMessage(resp.status, d, raw) };
+    let ids = [];
+    if (r.provider === "gemini") ids = (d?.models || []).filter((x) => !x.supportedGenerationMethods || x.supportedGenerationMethods.includes("generateContent")).map((x) => String(x.name || "").replace(/^models\//, ""));
+    else ids = (d?.data || d?.models || []).map((x) => x.id || x.name || x.model);
+    ids = [...new Set(ids.filter(Boolean))].sort();
+    return ids.length ? { ok: true, models: ids } : { ok: false, message: "The endpoint answered but listed no models; type the model name yourself." };
+  }
 
-  KG.NLQ = { translate, examples, findStorey, findClasses, compose, ai: { translate: aiTranslate, schemaSummary, config: AI } };
+  KG.NLQ = { translate, examples, findStorey, findClasses, compose, ai: { translate: aiTranslate, listModels, resolve, extractAnswer, buildRequest, schemaSummary, providers: PROVIDERS, config: AI } };
 })((window.KG = window.KG || {}));

@@ -763,3 +763,7 @@ body:not(.on-start) .brand-tag { display: none; }
 .v3d-canvas canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
 .ai-box { margin: 0 0 8px; padding: 6px 10px; border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 12.5px; }
 .ai-box summary { cursor: pointer; color: var(--ink-2); font-weight: 500; }
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 10px; margin-top: 8px; }
+.ai-grid label { display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); font-size: 12px; }
+.ai-grid input, .ai-grid select { width: 100%; box-sizing: border-box; height: 32px; }
+.ai-err { color: var(--danger); margin-top: 4px; }

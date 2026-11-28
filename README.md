@@ -92,7 +92,7 @@ The converter is tested outside this repository (the test suites are not part of
 
 * **ifcOWL**: the main graph uses ifcOWL for class alignment; the complete ifcOWL graph is a separate export (IFC2X3 and IFC4 only; no ifcOWL ontology exists for IFC4x3).
 * **SHACL**: SHACL Core only; SHACL-SPARQL constraints and SHACL-AF rules are not supported.
-* **Plain-language questions**: the local translator combines element class, location, material, system, property conditions (with unit conversion), missing data, counts / sums / averages, ranking and grouping, and declines anything it cannot fully interpret. Other questions need the optional Claude translator and your own Anthropic API key; only the question and a schema summary are sent, never the IFC file. Check the SPARQL it writes.
+* **Plain-language questions**: the local translator combines element class, location, material, system, property conditions (with unit conversion), missing data, counts / sums / averages, ranking and grouping, and declines anything it cannot fully interpret. Other questions can go to the optional AI translator with your own API key: Claude (Anthropic), OpenAI, Google Gemini or any OpenAI-compatible endpoint (OpenRouter, Azure OpenAI, Mistral, Groq, DeepSeek, Ollama, LM Studio …), with any model name the endpoint accepts. Only the question and a schema summary are sent, never the IFC file. Check the SPARQL it writes.
 * **Cypher** exports are checked structurally but were not executed against Neo4j in the test environment. There is no in-browser Cypher engine; use SPARQL in the app.
 * **Geometry**: adjacency uses space-boundary surfaces; contact inference needs the 3D viewer's triangulation. Models without boundary geometry get unverified adjacency candidates only.
 * **Not implemented**: multi-model federation in one workspace, Web Worker parsing (the parser yields to the UI instead).
@@ -117,7 +117,7 @@ assets/js/studio/
   rdf.js                   RDF dataset and serialisers (Turtle, TriG, NT, NQ, JSON-LD, RDF/XML)
   ifcowl.js                full ifcOWL conversion (ifcowl-schema-*.js: generated attribute tables)
   shacl.js / shapes.js     SHACL Core engine; built-in shapes
-  sparql.js / nlq.js       Oxigraph SPARQL, templates, plain-language questions (+ optional Claude translator)
+  sparql.js / nlq.js       Oxigraph SPARQL, templates, plain-language questions (+ optional AI translator: Claude, OpenAI, Gemini, any OpenAI-compatible API)
   exporters.js             property-graph exports (GraphML, GEXF, CSV, JSON, Cypher), view exports
   compare.js / mlexport.js version comparison, ML datasets
   analytics.js / health.js network metrics, information-quality checks

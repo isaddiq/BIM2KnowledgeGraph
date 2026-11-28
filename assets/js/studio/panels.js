@@ -13,11 +13,34 @@
   const pct = (v) => (v == null ? "–" : (v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0) + "%");
   const slug = () => KG.Export.slug(P.model?.meta.fileName || "model");
 
+  // AI translator settings: provider, endpoint and model (per provider) stay on this device; API keys only when "remember" is ticked
+  function loadAI() {
+    const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    let saved = {};
+    try { saved = JSON.parse(get("bim2kg-ai-settings") || "{}") || {}; } catch (e) {}
+    const legacy = get("bim2kg-anthropic-key") || "";
+    const cfg = {};
+    for (const id of Object.keys(KG.NLQ.ai.providers)) cfg[id] = { endpoint: saved.cfg?.[id]?.endpoint || "", model: saved.cfg?.[id]?.model || "", key: get("bim2kg-ai-key-" + id) || (id === "anthropic" ? legacy : "") };
+    return { enabled: false, provider: KG.NLQ.ai.providers[saved.provider] ? saved.provider : "anthropic", remember: !!saved.remember || !!legacy, cfg, models: {}, status: null, busy: false };
+  }
+  function saveAI(ai) {
+    try {
+      localStorage.setItem("bim2kg-ai-settings", JSON.stringify({ provider: ai.provider, remember: ai.remember, cfg: Object.fromEntries(Object.entries(ai.cfg).map(([k, c]) => [k, { endpoint: c.endpoint, model: c.model }])) }));
+      for (const [k, c] of Object.entries(ai.cfg)) {
+        if (ai.remember && c.key) localStorage.setItem("bim2kg-ai-key-" + k, c.key);
+        else localStorage.removeItem("bim2kg-ai-key-" + k);
+      }
+      localStorage.removeItem("bim2kg-anthropic-key");
+    } catch (e) {}
+  }
+  /** Settings of the selected provider, as passed to KG.NLQ.ai.translate / listModels. */
+  const aiCfg = (ai) => Object.assign({ provider: ai.provider }, ai.cfg[ai.provider]);
+
   const P = {
     model: null,
     viewer: null,
     exp: { profile: "semantic", ontologies: new Set(KG.Vocab.ONTOLOGIES.filter((o) => o.default).map((o) => o.id)), includeDerived: true, includeCandidates: true, namedGraphs: true, statementProvenance: true, base: "" },
-    sparql: { session: null, profile: "full", query: "", result: null, busy: false, nl: "", nlResult: null, ai: { enabled: false, key: (() => { try { return localStorage.getItem("bim2kg-anthropic-key") || ""; } catch (e) { return ""; } })(), remember: false } },
+    sparql: { session: null, profile: "full", query: "", result: null, busy: false, nl: "", nlResult: null, ai: loadAI() },
     coverage: null,
     validation: null,
     customShapes: null, // { name, text, bytes, result, error }
@@ -238,14 +261,29 @@
         ${table(r.vars.map((v) => ({ label: "?" + v })), rows, { max: 340 })}`;
     }
     const nr = sp.nlResult;
-    const src = nr?.source === "claude" ? "Claude (optional AI translator)" : "local translator";
-    const nlBox = nr ? (nr.ok ? `<div class="nl-res"><b>Interpreted as:</b> ${nr.interpretation.map(esc).join("; ")} <span class="pill gray">${esc(src)}</span>${(nr.notes || []).map((n) => `<div class="muted small">ℹ ${esc(n)}</div>`).join("")}<div class="muted small">The generated SPARQL is in the editor below and has been executed on the graph.</div></div>` : `<div class="nl-res warn"><b>Not answered</b> <span class="pill gray">${esc(src)}</span> ${esc(nr.message)}${nr.localMessage ? `<div class="muted small">Local translator: ${esc(nr.localMessage)}</div>` : ""}${nr.source === "local" && !sp.ai.enabled ? `<div class="muted small">Questions outside the local grammar can optionally be translated by Claude (see “AI translator” below).</div>` : ""}</div>`) : "";
+    const src = nr?.source === "ai" ? `AI translator · ${nr.providerLabel}${nr.model ? " · " + nr.model : ""}` : "local translator";
+    const nlBox = nr ? (nr.ok ? `<div class="nl-res"><b>Interpreted as:</b> ${nr.interpretation.map(esc).join("; ")} <span class="pill gray">${esc(src)}</span>${(nr.notes || []).map((n) => `<div class="muted small">ℹ ${esc(n)}</div>`).join("")}<div class="muted small">The generated SPARQL is in the editor below and has been executed on the graph.</div></div>` : `<div class="nl-res warn"><b>Not answered</b> <span class="pill gray">${esc(src)}</span> ${esc(nr.message)}${nr.localMessage ? `<div class="muted small">Local translator: ${esc(nr.localMessage)}</div>` : ""}${nr.source === "local" && !sp.ai.enabled ? `<div class="muted small">Questions outside the local grammar can optionally be translated by an AI model of your choice: Claude, OpenAI, Gemini or any OpenAI-compatible endpoint (see “AI translator” below).</div>` : ""}${nr.source === "local" && sp.ai.enabled && !(sp.ai.cfg[sp.ai.provider].key || !KG.NLQ.ai.providers[sp.ai.provider].keyRequired) ? `<div class="muted small">The AI translator is switched on but has no API key for ${esc(KG.NLQ.ai.providers[sp.ai.provider].label)}, so it was not asked.</div>` : ""}</div>`) : "";
     const ai = sp.ai;
-    const aiBox = `<details class="ai-box"${ai.enabled ? " open" : ""}><summary>AI translator (optional) · ${ai.enabled && ai.key ? "on" : "off"}</summary>
-        <div class="muted small">When the local translator cannot answer, the question can be sent to Claude (${esc(KG.NLQ.ai.config.MODEL)}) with your own Anthropic API key. <b>Sent:</b> your question and a schema summary of this model (prefixes, predicates, IFC class, storey, space, material, system and property names). <b>Not sent:</b> the IFC file, GlobalIds or element data. Requests go from this browser directly to api.anthropic.com and are billed to your key. The query Claude writes is run on the local graph; check it before relying on the answer.</div>
-        <div class="toolbar" style="margin-top:6px"><label class="check"><input type="checkbox" data-ai="enabled" ${ai.enabled ? "checked" : ""}/> Use Claude for other questions</label>
-          <input type="password" data-ai="key" placeholder="sk-ant-… (your API key)" value="${esc(ai.key)}" autocomplete="off" style="width:260px"/>
-          <label class="check"><input type="checkbox" data-ai="remember" ${ai.remember ? "checked" : ""}/> Remember key on this device</label></div></details>`;
+    const prov = KG.NLQ.ai.providers;
+    const D = prov[ai.provider];
+    const c = ai.cfg[ai.provider];
+    const eff = KG.NLQ.ai.resolve(aiCfg(ai));
+    const ready = ai.enabled && eff.model && (c.key || !D.keyRequired);
+    const sugg = [...new Set([...(ai.models[ai.provider] || []), ...D.models])];
+    const st = ai.status;
+    const aiBox = `<details class="ai-box"${ai.enabled ? " open" : ""}><summary>AI translator (optional) · ${ready ? `on · ${esc(D.label)} · ${esc(eff.model)}` : "off"}</summary>
+        <div class="muted small">When the local translator cannot answer, the question can be sent to an AI model with your own API key: Claude, OpenAI, Gemini, or any OpenAI-compatible endpoint (OpenRouter, Azure OpenAI, Mistral, Groq, DeepSeek, Ollama, LM Studio, vLLM …). Any model name the endpoint accepts can be used. <b>Sent:</b> your question and a schema summary of this model (prefixes, predicates, IFC class, storey, space, material, system and property names). <b>Not sent:</b> the IFC file, GlobalIds or element data. Requests go from this browser directly to the endpoint below and are billed to your key. The query the model writes is run on the local graph; check it before relying on the answer.</div>
+        <div class="ai-grid">
+          <label>Provider<select data-ai="provider">${Object.entries(prov).map(([id, p]) => `<option value="${id}" ${ai.provider === id ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></label>
+          <label>Endpoint<input type="url" data-ai="endpoint" placeholder="${esc(D.endpoint)}" value="${esc(c.endpoint)}" spellcheck="false" autocomplete="off"/></label>
+          <label>Model<input type="text" data-ai="model" list="aiModels" placeholder="${esc(D.model || "model name, e.g. llama3.1 or mistral-large-latest")}" value="${esc(c.model)}" spellcheck="false" autocomplete="off"/><datalist id="aiModels">${sugg.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist></label>
+          <label>API key<input type="password" data-ai="key" placeholder="${esc(D.keyHint)}" value="${esc(c.key)}" autocomplete="off"/></label>
+        </div>
+        <div class="muted small">Endpoint: leave empty for ${esc(D.endpoint)}; a base URL or the full request URL both work.${ai.provider === "compatible" ? " Examples: https://openrouter.ai/api/v1, https://api.mistral.ai/v1, https://api.groq.com/openai/v1, https://api.deepseek.com, https://generativelanguage.googleapis.com/v1beta/openai, http://localhost:11434/v1 (Ollama), http://localhost:1234/v1 (LM Studio), or an Azure OpenAI deployment URL with ?api-version=…" : ""}</div>
+        <div class="toolbar" style="margin-top:6px"><label class="check"><input type="checkbox" data-ai="enabled" ${ai.enabled ? "checked" : ""}/> Use the AI translator for other questions</label>
+          <label class="check"><input type="checkbox" data-ai="remember" ${ai.remember ? "checked" : ""}/> Remember keys on this device</label>
+          <button class="btn sm" data-act="ai-test" ${ai.busy ? "disabled" : ""}>${ai.busy ? "Testing…" : "Test connection / list models"}</button></div>
+        ${st ? `<div class="small ${st.ok ? "muted" : "ai-err"}">${st.ok ? `✓ ${esc(D.label)} answered: ${st.models.length} model${st.models.length === 1 ? "" : "s"} available (now suggested in the Model field)${st.models.includes(eff.model) ? "" : ` · “${esc(eff.model)}” is not in the list; check the name`}.` : "✗ " + esc(st.message)}</div>` : ""}</details>`;
     return `<div class="nl-bar"><input type="search" id="nlInput" placeholder="Ask about the model in plain language, e.g. “Show all walls on the second floor”" value="${esc(sp.nl)}"/><button class="btn sm primary" data-act="nl-ask">Ask</button></div>
       <div class="presets"><span class="muted" style="align-self:center">Examples:</span>${KG.NLQ.examples().slice(0, 7).map((x) => `<button class="chip" data-act="nl-ex" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>
       ${nlBox}${aiBox}
@@ -273,22 +311,26 @@
     const sp = P.sparql;
     let t = KG.NLQ.translate(sp.nl, P.model);
     t.source = "local";
-    if (!t.ok && sp.ai.enabled && sp.ai.key) {
-      // local planner could not answer: ask Claude (opt-in, user's key)
+    const cfg = aiCfg(sp.ai);
+    const D = KG.NLQ.ai.providers[sp.ai.provider];
+    if (!t.ok && sp.ai.enabled && (cfg.key || !D.keyRequired)) {
+      // local planner could not answer: ask the configured AI provider (opt-in, user's key)
+      const local = t;
       sp.busy = true;
       App().renderDrawer();
       try {
         if (sp.profile !== "full") { sp.profile = "full"; sp.session = null; }
         const s = await ensureSession();
-        const local = t;
-        t = await KG.NLQ.ai.translate(sp.nl, P.model, { apiKey: sp.ai.key, run: (q) => { const r = KG.Sparql.run(s, q); return { ok: r.ok, error: r.ok ? null : r.error.message }; } });
-        t.source = "claude";
+        t = await KG.NLQ.ai.translate(sp.nl, P.model, Object.assign({}, cfg, { run: (q) => { const r = KG.Sparql.run(s, q); return { ok: r.ok, error: r.ok ? null : r.error.message }; } }));
         t.localMessage = local.message;
       } catch (e) {
-        t = { ok: false, source: "claude", message: "Claude translation failed: " + e.message };
+        t = { ok: false, message: "AI translation failed: " + e.message, localMessage: local.message };
       } finally {
         sp.busy = false;
       }
+      t.source = "ai";
+      t.providerLabel = D.label;
+      t.model = t.model || KG.NLQ.ai.resolve(cfg).model;
     }
     sp.nlResult = t;
     if (t.ok || t.query) {
@@ -791,6 +833,17 @@
       case "open-ontologies": A.openDrawer("ontologies"); break;
       case "nl-ask": P.sparql.nl = $("nlInput").value; await ask(); break;
       case "nl-ex": P.sparql.nl = v; await ask(); break;
+      case "ai-test": {
+        const ai = P.sparql.ai;
+        ai.busy = true;
+        A.renderDrawer();
+        try { ai.status = await KG.NLQ.ai.listModels(aiCfg(ai)); }
+        catch (e) { ai.status = { ok: false, message: e.message }; }
+        ai.busy = false;
+        if (ai.status.ok) ai.models[ai.provider] = ai.status.models;
+        A.renderDrawer();
+        break;
+      }
       case "sq-run": await runSparql(); break;
       case "sq-prefixes": P.sparql.query = Object.entries(KG.Vocab.NS).map(([p, n]) => `PREFIX ${p}: <${n}>`).join("\n") + "\n\n" + ($("sparqlText")?.value || P.sparql.query).replace(/^PREFIX[^\n]*\n/gim, ""); A.renderDrawer(); break;
       case "sq-csv": KG.Export.download(`${slug()}_sparql.csv`, KG.Sparql.toCSV(P.sparql.result), "text/csv"); break;
@@ -890,12 +943,11 @@
       P.contactOpts[t.dataset.cparam] = t.type === "number" ? +t.value : t.value;
     } else if (t.dataset.ai) {
       const ai = P.sparql.ai;
-      if (t.dataset.ai === "key") ai.key = t.value.trim();
-      else ai[t.dataset.ai] = t.checked;
-      try {
-        if (ai.remember && ai.key) localStorage.setItem("bim2kg-anthropic-key", ai.key);
-        else localStorage.removeItem("bim2kg-anthropic-key");
-      } catch (e) {}
+      const f = t.dataset.ai;
+      if (f === "provider") { ai.provider = t.value; ai.status = null; }
+      else if (f === "endpoint" || f === "model" || f === "key") { ai.cfg[ai.provider][f] = t.value.trim(); ai.status = null; }
+      else ai[f] = t.checked;
+      saveAI(ai);
       App().renderDrawer();
     } else if (t.dataset.ml) {
       P.ml[t.dataset.ml] = t.type === "number" ? +t.value : t.value;
