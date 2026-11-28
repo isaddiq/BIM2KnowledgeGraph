@@ -1,10 +1,10 @@
-@prefix b2kg: <https://isaddiq.github.io/BIM2KG/ontology#> .
+@prefix b2kg: <https://isaddiq.github.io/BIM2KnowledgeGraph/ontology#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 
-<https://isaddiq.github.io/BIM2KG/ontology> a owl:Ontology ;
+<https://isaddiq.github.io/BIM2KnowledgeGraph/ontology> a owl:Ontology ;
     rdfs:label "BIM2KnowledgeGraph vocabulary"@en ;
     owl:versionInfo "2.0.0" ;
     dcterms:description "Terms used by BIM2KnowledgeGraph exports for IFC identity, extracted relationships, derived relationships and their provenance. External ontologies (BOT, ifcOWL, BEO, Brick, QUDT, PROV-O …) are used alongside, not redefined."@en .

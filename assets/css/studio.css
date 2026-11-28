@@ -744,3 +744,22 @@ body:not(.on-start) .brand-tag { display: none; }
 .kg-stage.split .stage-stats { display: none; }
 .v3d-bar > b { white-space: nowrap; font-size: 13px; }
 .data td .muted.small, .data td .small { white-space: normal; }
+
+/* 3D viewer overlay */
+.v3d-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.v3d-overlay > * { pointer-events: auto; }
+.v3d-side { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--hud); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow-hud); backdrop-filter: blur(6px); }
+.v3d-side button { height: 28px; min-width: 48px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.v3d-side button:hover { background: var(--surface-2); color: var(--ink); }
+.v3d-side button.on { background: var(--accent-soft); color: var(--accent); }
+.v3d-side .sep { height: 1px; background: var(--line); margin: 3px 2px; }
+.v3d-bottom { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--hud); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow-hud); backdrop-filter: blur(6px); max-width: calc(100% - 90px); }
+.v3d-bottom select { height: 26px; width: auto; max-width: 150px; font-size: 12px; }
+.v3d-cut { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.v3d-cut input { width: 100px; accent-color: var(--accent); }
+.v3d-help { position: absolute; right: 70px; top: 10px; display: grid; gap: 2px; padding: 10px 12px; background: var(--hud); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow-hud); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.v3d-help b { color: var(--ink); margin-bottom: 2px; }
+.v3d-tip { position: absolute; pointer-events: none; z-index: 5; padding: 4px 8px; font-size: 12px; background: var(--hud); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow-hud); color: var(--ink); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.v3d-canvas canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.ai-box { margin: 0 0 8px; padding: 6px 10px; border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 12.5px; }
+.ai-box summary { cursor: pointer; color: var(--ink-2); font-weight: 500; }

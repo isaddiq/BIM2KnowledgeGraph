@@ -1,3 +1,17 @@
+# Not needed by the published site (GitHub Pages serves index.html, assets/, ontology/, samples/)
+
+# development and test tooling
 node_modules/
-tests/out/
+tests/
+package.json
+package-lock.json
+
+# local documentation drafts
 docs/
+
+# editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

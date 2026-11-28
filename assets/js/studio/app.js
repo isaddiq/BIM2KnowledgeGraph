@@ -1737,7 +1737,10 @@
           <button class="menu-item" data-exp="rdf:trig">TriG <small>named graphs</small></button>
           <button class="menu-item" data-exp="rdf:nq">N-Quads <small>named graphs</small></button>
           <button class="menu-item" data-exp="rdf:nt">N-Triples <small>.nt</small></button>
-          <button class="menu-item" data-exp="rdf:rdfxml">RDF/XML <small>.rdf</small></button></div>
+          <button class="menu-item" data-exp="rdf:rdfxml">RDF/XML <small>.rdf</small></button>
+          <div class="menu-sub">Full ifcOWL</div>
+          <button class="menu-item" data-exp="ifcowl:ttl">ifcOWL Turtle <small>every instance</small></button>
+          <button class="menu-item" data-exp="ifcowl:nt">ifcOWL N-Triples</button></div>
         <div><div class="menu-sub">Property graph</div>
           <button class="menu-item" data-exp="lpg:graphml">GraphML <small>all properties</small></button>
           <button class="menu-item" data-exp="lpg:csv">Nodes + edges CSV</button>
@@ -2372,6 +2375,8 @@
         $("v3dInfo").textContent = `${state.model.nodes.get(nid)?.label || "#" + stepId} · ${state.model.nodes.get(nid)?.cls || ""} · #${stepId}${state.viewer.selected.size > 1 ? ` · ${state.viewer.selected.size} selected (Shift-click adds)` : ""}`;
       },
       onStatus: (t) => ($("v3dInfo").textContent = t),
+      describe: (stepId) => { const n = state.model.nodes.get("#" + stepId); return n ? `${n.label} · ${short(n.cls)}${n.storey ? " · " + (state.model.nodes.get(n.storey)?.label || "") : ""}` : "#" + stepId; },
+      storeys: () => state.model.storeys.map((sid) => ({ label: state.model.nodes.get(sid).label, members: new Set([...state.model.nodes.values()].filter((n) => n.storey === sid && n.ifcId != null).map((n) => n.ifcId)) })),
     });
     try {
       await state.viewer.load(state.sourceBytes, state.model.meta.fileName);

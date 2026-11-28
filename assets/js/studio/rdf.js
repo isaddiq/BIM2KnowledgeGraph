@@ -114,7 +114,7 @@
     const model = iri(base + "model");
     const source = iri(base + "source");
     const activity = iri(base + "activity/conversion");
-    const agent = iri("https://github.com/isaddiq/BIM2KG");
+    const agent = iri("https://github.com/isaddiq/BIM2KnowledgeGraph");
     const A = I("rdf:type");
     const LABEL = I("rdfs:label");
     const B = (l) => I("b2kg:" + l);
@@ -390,6 +390,8 @@
   }
 
   // ── Serialisers ──
+  let EXTRA = {}; // dataset-specific prefixes (e.g. ifc:, expr:, list:, inst: of the full ifcOWL export)
+  const PFX = () => (Object.keys(EXTRA).length ? { ...NS, ...EXTRA } : NS);
   const esc = (s) => s.replace(/[\\"\n\r\t\b\f]|[\u0000-\u001F\u007F]/g, (c) => ({ "\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" })[c] || "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase());
   const escIRI = (v) => v.replace(/[\u0000- <>"{}|^`\\]/g, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase());
   function ntTerm(t) {
@@ -414,7 +416,7 @@
 
   /** Prefixed name if the local part is a valid Turtle PN_LOCAL we are willing to emit, else <IRI>. */
   function compactor(used) {
-    const entries = Object.entries(NS).sort((a, b) => b[1].length - a[1].length);
+    const entries = Object.entries(PFX()).sort((a, b) => b[1].length - a[1].length);
     return (v) => {
       for (const [p, ns] of entries) {
         if (v.startsWith(ns)) {
@@ -460,7 +462,7 @@
   }
   function header(ds, used, title) {
     const lines = [`# ${title} exported by BIM2KnowledgeGraph ${V.VERSION}`, `# Source: ${ds.sourceName || ""} · profile ${ds.selection.profile.id} · ontologies ${ds.ontologies.join(", ")}`];
-    for (const p of [...used].sort()) lines.push(`@prefix ${p}: <${NS[p]}> .`);
+    for (const p of [...used].sort()) lines.push(`@prefix ${p}: <${PFX()[p]}> .`);
     return lines.join("\n") + "\n\n";
   }
   function toTurtle(ds) {
@@ -514,7 +516,7 @@
     }
     // IRIs that look like a defined prefix (e.g. "urn:…" when no "urn" prefix exists) are absolute.
     const context = {};
-    for (const p of [...used].sort()) context[p] = NS[p];
+    for (const p of [...used].sort()) context[p] = PFX()[p];
     const graph = [];
     for (const [gk, nodes] of byG) {
       const list = [...nodes.values()].map((n) => {
@@ -531,7 +533,7 @@
     const used = new Set(["rdf"]);
     const xmlEsc = (s) => s.replace(XML_BAD, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const qname = (v) => {
-      for (const [p, ns] of Object.entries(NS).sort((a, b) => b[1].length - a[1].length)) {
+      for (const [p, ns] of Object.entries(PFX()).sort((a, b) => b[1].length - a[1].length)) {
         if (v.startsWith(ns)) {
           const local = v.slice(ns.length);
           if (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) { used.add(p); return p + ":" + local; }
@@ -565,7 +567,7 @@
       body.push(`  <rdf:Description${about}>\n${lines.join("\n")}\n  </rdf:Description>`);
     }
     if (dropped) ds.warnings.push(`RDF/XML: ${dropped} triples whose predicate IRI cannot be written as an XML QName were omitted.`);
-    const ns = [...used].sort().map((p) => `xmlns:${p}="${NS[p]}"`).join("\n    ");
+    const ns = [...used].sort().map((p) => `xmlns:${p}="${PFX()[p]}"`).join("\n    ");
     return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- RDF/XML exported by BIM2KnowledgeGraph ${V.VERSION}; named graphs are merged into the default graph -->\n<rdf:RDF\n    ${ns}>\n${body.join("\n")}\n</rdf:RDF>\n`;
   }
 
@@ -594,7 +596,8 @@
   function serialize(ds, format) {
     const f = FORMATS[format];
     if (!f) throw new Error("Unknown RDF format " + format);
-    return f.fn(ds);
+    EXTRA = ds.prefixes || {};
+    try { return f.fn(ds); } finally { EXTRA = {}; }
   }
 
   /** Number of distinct triples (graph names ignored) and quads in a dataset. */

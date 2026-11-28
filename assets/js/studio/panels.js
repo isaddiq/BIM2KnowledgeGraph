@@ -17,9 +17,10 @@
     model: null,
     viewer: null,
     exp: { profile: "semantic", ontologies: new Set(KG.Vocab.ONTOLOGIES.filter((o) => o.default).map((o) => o.id)), includeDerived: true, includeCandidates: true, namedGraphs: true, statementProvenance: true, base: "" },
-    sparql: { session: null, profile: "full", query: "", result: null, busy: false, nl: "", nlResult: null },
+    sparql: { session: null, profile: "full", query: "", result: null, busy: false, nl: "", nlResult: null, ai: { enabled: false, key: (() => { try { return localStorage.getItem("bim2kg-anthropic-key") || ""; } catch (e) { return ""; } })(), remember: false } },
     coverage: null,
     validation: null,
+    customShapes: null, // { name, text, bytes, result, error }
     compare: null,
     compareModel: null,
     compareDirection: "current-is-old",
@@ -158,6 +159,7 @@
           ${warn.length ? `<div class="warnlist">${warn.map((w) => `<div>⚠ ${esc(w)}</div>`).join("")}</div>` : `<div class="muted">No mapping warnings.</div>`}
           <div class="toolbar" style="margin-top:8px"><span class="muted">Export</span>${["ttl", "jsonld", "trig", "nq", "nt", "rdfxml"].map((f) => `<button class="btn sm" data-act="exp" data-v="rdf:${f}">${KG.RDF.FORMATS[f].label.replace(/ \(.*/, "")}</button>`).join("")}<button class="btn sm" data-act="exp" data-v="lpg:graphml">GraphML</button><button class="btn sm" data-act="exp" data-v="lpg:csv">CSV</button><button class="btn sm" data-act="exp" data-v="lpg:cypher">Cypher</button><button class="btn sm primary" data-act="exp" data-v="package">Package (.zip)</button></div>`)}
       </div>
+      ${card("Full ifcOWL graph <small>IFCtoRDF conventions</small>", KG.IfcOwl.schemaKey(m.meta.schema) ? `<p class="muted small">Every STEP instance (geometry included) as an individual of its ifcOWL class, every attribute as <span class="mono">ifc:&lt;attribute&gt;_&lt;Entity&gt;</span>, simple values as typed EXPRESS value nodes, enumerations as ifcOWL individuals, LIST / ARRAY as list:hasContents / hasNext chains. Attribute order comes from web-ifc's compiled schema and is cross-checked against the ifcOWL ontology; the test suite verifies domains and ranges of the output against ${esc(KG.Vocab.ifcowlFor(m.meta.schema).label)}. Inverse attributes are not materialised (as in IFCtoRDF).</p>${P.ifcowl ? `<div class="muted small">Last conversion: ${P.ifcowl.stats.instances.toLocaleString()} instances · ${P.ifcowl.stats.attributeTriples.toLocaleString()} attribute statements · ${P.ifcowl.stats.valueNodes.toLocaleString()} value nodes · ${P.ifcowl.stats.listNodes.toLocaleString()} list nodes · ${P.ifcowl.stats.skippedValues} skipped</div>` : ""}<div class="toolbar" style="margin-top:6px"><button class="btn sm primary" data-act="exp" data-v="ifcowl:ttl">ifcOWL Turtle</button><button class="btn sm" data-act="exp" data-v="ifcowl:nt">ifcOWL N-Triples</button></div>` : `<div class="muted">No ifcOWL ontology exists for ${esc(m.meta.schema)}; full ifcOWL conversion is available for IFC2X3 and IFC4 models.</div>`, ' style="margin-top:12px"')}
       <div class="grid-2" style="margin-top:12px">
         ${card(`IFC classes → ontology classes <small>${cv.rows.length} classes in this profile; click to filter</small>`, table([{ label: "IFC class" }, { label: "n", num: true }, { label: "ifcOWL" }, { label: "BOT" }, { label: "BEO" }, { label: "Brick / REC" }, { label: "SAREF4BLDG" }], classRows, { max: 300 }))}
         ${card("IFC relationships → predicates <small>BOT / Brick predicates are added only when the endpoints satisfy their domain and range</small>", table([{ label: "IFC relationship" }, { label: "n", num: true }, { label: "b2kg predicate" }, { label: "BOT" }, { label: "Brick" }], relRows, { max: 300 }) + `<details style="margin-top:8px"><summary>Predicates emitted with this configuration (${preds.length})</summary>${table([{ label: "Predicate" }, { label: "Statements", num: true }], preds, { max: 240 })}</details>`)}
@@ -236,10 +238,17 @@
         ${table(r.vars.map((v) => ({ label: "?" + v })), rows, { max: 340 })}`;
     }
     const nr = sp.nlResult;
-    const nlBox = nr ? (nr.ok ? `<div class="nl-res"><b>Interpreted as:</b> ${nr.interpretation.map(esc).join("; ")}${nr.notes.map((n) => `<div class="muted small">ℹ ${esc(n)}</div>`).join("")}<div class="muted small">The generated SPARQL is in the editor below and has been executed on the graph.</div></div>` : `<div class="nl-res warn"><b>Not answered.</b> ${esc(nr.message)}</div>`) : "";
+    const src = nr?.source === "claude" ? "Claude (optional AI translator)" : "local translator";
+    const nlBox = nr ? (nr.ok ? `<div class="nl-res"><b>Interpreted as:</b> ${nr.interpretation.map(esc).join("; ")} <span class="pill gray">${esc(src)}</span>${(nr.notes || []).map((n) => `<div class="muted small">ℹ ${esc(n)}</div>`).join("")}<div class="muted small">The generated SPARQL is in the editor below and has been executed on the graph.</div></div>` : `<div class="nl-res warn"><b>Not answered</b> <span class="pill gray">${esc(src)}</span> ${esc(nr.message)}${nr.localMessage ? `<div class="muted small">Local translator: ${esc(nr.localMessage)}</div>` : ""}${nr.source === "local" && !sp.ai.enabled ? `<div class="muted small">Questions outside the local grammar can optionally be translated by Claude (see “AI translator” below).</div>` : ""}</div>`) : "";
+    const ai = sp.ai;
+    const aiBox = `<details class="ai-box"${ai.enabled ? " open" : ""}><summary>AI translator (optional) · ${ai.enabled && ai.key ? "on" : "off"}</summary>
+        <div class="muted small">When the local translator cannot answer, the question can be sent to Claude (${esc(KG.NLQ.ai.config.MODEL)}) with your own Anthropic API key. <b>Sent:</b> your question and a schema summary of this model (prefixes, predicates, IFC class, storey, space, material, system and property names). <b>Not sent:</b> the IFC file, GlobalIds or element data. Requests go from this browser directly to api.anthropic.com and are billed to your key. The query Claude writes is run on the local graph; check it before relying on the answer.</div>
+        <div class="toolbar" style="margin-top:6px"><label class="check"><input type="checkbox" data-ai="enabled" ${ai.enabled ? "checked" : ""}/> Use Claude for other questions</label>
+          <input type="password" data-ai="key" placeholder="sk-ant-… (your API key)" value="${esc(ai.key)}" autocomplete="off" style="width:260px"/>
+          <label class="check"><input type="checkbox" data-ai="remember" ${ai.remember ? "checked" : ""}/> Remember key on this device</label></div></details>`;
     return `<div class="nl-bar"><input type="search" id="nlInput" placeholder="Ask about the model in plain language, e.g. “Show all walls on the second floor”" value="${esc(sp.nl)}"/><button class="btn sm primary" data-act="nl-ask">Ask</button></div>
       <div class="presets"><span class="muted" style="align-self:center">Examples:</span>${KG.NLQ.examples().slice(0, 7).map((x) => `<button class="chip" data-act="nl-ex" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-      ${nlBox}
+      ${nlBox}${aiBox}
       <div class="toolbar"><select id="sqTpl"><option value="">Templates…</option>${tpl.map((t, i) => `<option value="${i}">${esc(t.title)}</option>`).join("")}</select>
         <span class="muted">Store:</span><select id="sqProfile">${KG.Profiles.PROFILES.map((p) => `<option value="${p.id}" ${sp.profile === p.id ? "selected" : ""}>${esc(p.short)}</option>`).join("")}</select>
         <span class="muted">${s ? `${s.size.toLocaleString()} quads · built in ${Math.round(s.timing.buildMs + s.timing.loadMs)} ms` : "not built yet"}</span><span class="grow"></span>
@@ -262,9 +271,27 @@
   }
   async function ask() {
     const sp = P.sparql;
-    const t = KG.NLQ.translate(sp.nl, P.model);
+    let t = KG.NLQ.translate(sp.nl, P.model);
+    t.source = "local";
+    if (!t.ok && sp.ai.enabled && sp.ai.key) {
+      // local planner could not answer: ask Claude (opt-in, user's key)
+      sp.busy = true;
+      App().renderDrawer();
+      try {
+        if (sp.profile !== "full") { sp.profile = "full"; sp.session = null; }
+        const s = await ensureSession();
+        const local = t;
+        t = await KG.NLQ.ai.translate(sp.nl, P.model, { apiKey: sp.ai.key, run: (q) => { const r = KG.Sparql.run(s, q); return { ok: r.ok, error: r.ok ? null : r.error.message }; } });
+        t.source = "claude";
+        t.localMessage = local.message;
+      } catch (e) {
+        t = { ok: false, source: "claude", message: "Claude translation failed: " + e.message };
+      } finally {
+        sp.busy = false;
+      }
+    }
     sp.nlResult = t;
-    if (t.ok) {
+    if (t.ok || t.query) {
       if (t.needsProfile && sp.profile !== t.needsProfile) sp.profile = t.needsProfile;
       sp.query = t.query;
       await runSparql(false);
@@ -293,6 +320,17 @@
       } catch (e) { err = String(e.message || e).slice(0, 300); }
       formats.push({ format: f.label, ext: f.ext, bytes: text.length, serializeMs: t2 - t1, parsed: n, expected: f.graphs && opts.namedGraphs ? counts.quads : counts.triples, ok, error: err, parser: "Oxigraph " + KG.Sparql.OX_VERSION });
     }
+    if (KG.IfcOwl.schemaKey(m.meta.schema)) {
+      try {
+        const t1 = performance.now();
+        const io = await KG.IfcOwl.convert(m);
+        const txt = KG.RDF.serialize(io, "nt");
+        const st = new ox.Store();
+        st.load(txt, { format: KG.Sparql.MIME.nt });
+        const distinct = new Set(io.quads.map((x) => KG.RDF.ntTerm(x[0]) + KG.RDF.ntTerm(x[1]) + KG.RDF.ntTerm(x[2]))).size;
+        formats.push({ format: "Full ifcOWL (N-Triples)", ext: "nt", bytes: txt.length, serializeMs: performance.now() - t1, parsed: st.size, expected: distinct, ok: st.size === distinct && !io.stats.skippedValues, error: io.stats.skippedValues ? `${io.stats.skippedValues} values skipped` : "", parser: "Oxigraph " + KG.Sparql.OX_VERSION });
+      } catch (e) { formats.push({ format: "Full ifcOWL", ok: false, error: e.message, parser: "" }); }
+    }
     const lpg = KG.Export.buildLPG(m, opts);
     const xmlOK = (txt) => { const d = new DOMParser().parseFromString(txt, "application/xml"); return !d.getElementsByTagName("parsererror").length; };
     const gml = KG.Export.lpgGraphML(lpg), gexf = KG.Export.lpgGEXF(lpg), js = KG.Export.lpgJSON(lpg), csv = KG.Export.lpgCSV(lpg), cy = KG.Export.lpgCypher(lpg);
@@ -308,9 +346,47 @@
     // SHACL
     const st = new ox.Store();
     st.load(KG.RDF.serialize(ds, "nq"), { format: KG.Sparql.MIME.nq });
-    const shacl = KG.Shapes.validate((q) => st.query(q, { use_default_graph_as_union: true }));
+    // full SHACL Core engine on the built-in shapes; the SPARQL translation of the same shapes is a cross-check
+    const shacl = KG.Shapes.validateCore(ox, ds);
+    const viaSparql = KG.Shapes.validate((q) => st.query(q, { use_default_graph_as_union: true }));
+    const per = (r) => JSON.stringify(r.byShape.filter((x) => x.violations).map((x) => [x.id, x.violations]).sort());
+    shacl.crossCheck = { method: "SPARQL translation of the built-in shapes", same: per(shacl) === per(viaSparql) };
+    delete shacl.report;
+    if (P.customShapes) runCustomShapes(ox, ds);
     P.validation = { at: new Date().toISOString(), profile: opts.profile, ontologies: opts.ontologies, counts, formats, shacl, ms: performance.now() - t0, warnings: ds.warnings };
     return P.validation;
+  }
+  /** Validate the graph against user-supplied SHACL shapes (Turtle), with the SHACL Core engine. */
+  function runCustomShapes(ox, ds) {
+    const c = P.customShapes;
+    try {
+      c.result = KG.Shapes.validateCore(ox, ds, c.text, { custom: true });
+      delete c.result.report;
+      c.error = "";
+    } catch (e) {
+      c.result = null;
+      c.error = e.message;
+    }
+    c.profile = datasetOpts().profile;
+  }
+  async function loadCustomShapes() {
+    const f = await pickFile(".ttl,.turtle,.shacl");
+    if (!f) return;
+    const text = await f.text();
+    P.customShapes = { name: f.name, bytes: f.size, text, result: null, error: "" };
+    const ox = await KG.Sparql.engine();
+    runCustomShapes(ox, KG.RDF.buildDataset(P.model, datasetOpts()));
+  }
+  function shaclTables(r, opts = {}) {
+    const sh = r.byShape.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.title)}</td><td>${x.severity}</td><td class="num">${x.violations ? `<b class="${x.severity === "Violation" ? "bad" : ""}">${x.violations}</b>` : '<span class="ok">0</span>'}</td></tr>`);
+    const focus = r.results.slice(0, 100).map((x) => {
+      const id = P.sparql.session?.back.get(x.focus) || [...P.model.nodes.keys()].find((k) => x.focus?.endsWith("/" + P.model.nodes.get(k)?.guid) || x.focus?.endsWith("/step/" + P.model.nodes.get(k)?.ifcId));
+      return `<tr><td>${esc(x.shape)}</td><td>${esc(x.component.replace("sh:", ""))} ${esc(x.path || "")}</td><td>${id ? `<button class="crumb" data-goto="${esc(id)}">${esc(P.model.nodes.get(id).label)}</button>` : `<span class="mono small">${esc(x.focus)}</span>`}</td><td class="mono small">${esc(x.value || "")}</td><td class="small">${esc(x.message || "")}</td></tr>`;
+    });
+    const head = `${r.conforms ? '<span class="ok">conforms</span>' : `<b class="bad">${r.violations.toLocaleString()} violations</b>`} · ${r.warnings.toLocaleString()} warnings${r.infos ? ` · ${r.infos} infos` : ""} · ${r.shapes} shapes · ${r.checked.toLocaleString()} focus-node checks · ${Math.round(r.ms)} ms${r.truncated ? " · results truncated" : ""}`;
+    return `<div class="muted small" style="margin:4px 0">${head}${opts.extra || ""}</div>
+      ${table([{ label: "Shape" }, { label: "Description" }, { label: "Severity" }, { label: "Results", num: true }], sh, { max: 260 })}
+      ${focus.length ? `<details><summary>First ${focus.length} results</summary>${table([{ label: "Shape" }, { label: "Constraint" }, { label: "Focus node" }, { label: "Value" }, { label: "Message" }], focus, { max: 260 })}</details>` : ""}`;
   }
   function validationSummary() {
     const H = App().state.health;
@@ -341,19 +417,18 @@
     let rdf = `<div class="muted">Not run yet. Validation serialises the selected profile in every format, parses each file back with Oxigraph and compares statement counts, checks the property-graph files, and runs the SHACL shapes.</div>`;
     if (v) {
       const fr = v.formats.map((f) => `<tr><td>${esc(f.format)}</td><td class="num">${(f.bytes / 1024).toFixed(0)} kB</td><td class="num">${f.parsed != null ? f.parsed.toLocaleString() : "–"}</td><td class="num">${f.expected != null ? f.expected.toLocaleString() : "–"}</td><td>${f.ok === true ? '<span class="ok">✔ valid</span>' : f.ok === false ? `<span class="bad">✖ ${esc(f.error || "count mismatch")}</span>` : `<span class="muted">${esc(f.note || "not checked")}</span>`}</td><td class="muted small">${esc(f.parser)}</td></tr>`);
-      const sh = v.shacl.byShape.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.title)}</td><td>${x.severity}</td><td class="num">${x.violations ? `<b class="${x.severity === "Violation" ? "bad" : ""}">${x.violations}</b>` : '<span class="ok">0</span>'}</td></tr>`);
-      const focus = v.shacl.results.slice(0, 100).map((r) => {
-        const id = P.sparql.session?.back.get(r.focus) || [...P.model.nodes.keys()].find((k) => r.focus?.endsWith("/" + P.model.nodes.get(k)?.guid) || r.focus?.endsWith("/step/" + P.model.nodes.get(k)?.ifcId));
-        return `<tr><td>${esc(r.shape)}</td><td>${esc(r.component.replace("sh:", ""))} ${esc(r.path || "")}</td><td>${id ? `<button class="crumb" data-goto="${esc(id)}">${esc(P.model.nodes.get(id).label)}</button>` : `<span class="mono small">${esc(r.focus)}</span>`}</td><td class="mono small">${esc(r.value || "")}</td></tr>`;
-      });
       rdf = `<div class="muted small">Profile ${esc(v.profile)} · ${v.counts.triples.toLocaleString()} distinct triples · ${v.counts.quads.toLocaleString()} quads · ${Math.round(v.ms)} ms</div>${table([{ label: "Format" }, { label: "Size", num: true }, { label: "Re-parsed", num: true }, { label: "Expected", num: true }, { label: "Result" }, { label: "Parser" }], fr)}
-        <h5 style="margin:12px 0 6px">SHACL <small class="muted">${v.shacl.conforms ? "conforms (no violations)" : `${v.shacl.violations} violations`} · ${v.shacl.warnings} warnings · ${v.shacl.checked} constraint checks (SHACL Core subset, see docs)</small></h5>
-        ${table([{ label: "Shape" }, { label: "Description" }, { label: "Severity" }, { label: "Results", num: true }], sh, { max: 260 })}
-        ${focus.length ? `<details><summary>First ${focus.length} results</summary>${table([{ label: "Shape" }, { label: "Constraint" }, { label: "Focus node" }, { label: "Value" }], focus, { max: 260 })}</details>` : ""}`;
+        <h5 style="margin:12px 0 6px">SHACL · built-in shapes <small class="muted">SHACL Core engine (passes the W3C core test suite)</small></h5>
+        ${shaclTables(v.shacl, { extra: v.shacl.crossCheck ? ` · cross-check with the ${esc(v.shacl.crossCheck.method)}: ${v.shacl.crossCheck.same ? '<span class="ok">identical per-shape results</span>' : '<b class="bad">differs</b>'}` : "" })}`;
     }
+    const cs = P.customShapes;
+    const custom = `<div class="card" style="margin-bottom:12px"><div class="toolbar"><b>Your own SHACL shapes</b><span class="grow"></span><button class="btn sm" data-act="shacl-load">${cs ? "Load other shapes" : "Load shapes (.ttl)"}</button>${cs ? `<button class="btn sm" data-act="shacl-rerun">Re-run</button><button class="btn sm" data-act="shacl-report">Report (.nt)</button><button class="btn sm" data-act="shacl-clear">Remove</button>` : ""}</div>
+      ${cs ? `<div class="muted small">${esc(cs.name)} · ${(cs.bytes / 1024).toFixed(1)} kB · validated against the ${esc(cs.profile || "")} profile graph (all named graphs as one data graph; class membership follows rdf:type/rdfs:subClassOf* in the data, as SHACL Core specifies)</div>${cs.error ? `<div class="nl-res warn"><b>Could not validate:</b> ${esc(cs.error)}</div>` : cs.result ? shaclTables(cs.result) : ""}`
+        : `<div class="muted small">Load a Turtle file with SHACL Core shapes (all targets, property paths and Core constraint components, including sh:and / or / not / xone, sh:node, qualified value shapes, sh:closed and sh:lessThan). It is validated in this browser against the graph of the current export profile; nothing is uploaded. Use the prefixes of the exported graph (vocabulary download in Ontologies).</div>`}</div>`;
     return `${kpis([[s.checks.toLocaleString(), "Checks"], [s.passed.toLocaleString(), "Passed"], [s.failed.toLocaleString(), "Failed (errors / violations)"], [s.warnings.toLocaleString(), "Warnings"], [s.unsupported.toLocaleString(), "Unsupported mappings"], [s.missing.toLocaleString(), "Missing-data findings"], [s.anomalies.toLocaleString(), "Relationship anomalies", `${s.unresolved} unresolved refs`], [pct(s.completeness), "Graph completeness", "IfcRoot objects converted"]])}
       <div class="toolbar"><b>Export validity &amp; SHACL</b><span class="grow"></span><button class="btn sm primary" data-act="val-run">${v ? "Re-run" : "Run"} RDF, export &amp; SHACL validation</button><button class="btn sm" data-act="exp" data-v="shapes">Shapes (.ttl)</button><button class="btn sm" data-act="exp" data-v="validation">Download report (JSON)</button><button class="btn sm" data-act="val-csv">Findings (CSV)</button></div>
       <div class="card" style="margin-bottom:12px">${rdf}</div>
+      ${custom}
       <div class="grid-3">${byKind}</div>
       ${convRows.length ? `<div class="card" style="margin-top:12px"><h4>Conversion report</h4>${table([{ label: "Category" }, { label: "Item" }, { label: "Count", num: true }, { label: "Detail" }], convRows, { max: 240 })}</div>` : ""}`;
   }
@@ -618,6 +693,17 @@
       if (ds.warnings.length) App().toast(ds.warnings.join(" "), 6000);
       return;
     }
+    if (kind.startsWith("ifcowl:")) {
+      const f = kind.slice(7);
+      busy("Converting every STEP instance to ifcOWL…");
+      try {
+        const ds = await KG.IfcOwl.convert(m, { base: P.exp.base ? P.exp.base.replace(/\/?$/, "/") + "ifcowl/" : undefined });
+        P.ifcowl = { stats: ds.stats, warnings: ds.warnings, schema: KG.IfcOwl.schemaKey(m.meta.schema) };
+        X.download(`${slug()}_ifcowl.${KG.RDF.FORMATS[f].ext}`, KG.RDF.serialize(ds, f), KG.RDF.FORMATS[f].mime);
+        App().toast(`ifcOWL: ${ds.stats.instances.toLocaleString()} instances, ${ds.quads.length.toLocaleString()} triples${ds.warnings.length ? " · " + ds.warnings.join(" ") : ""}`, 6000);
+      } catch (e) { App().toast(e.message, 7000); }
+      return;
+    }
     if (kind.startsWith("lpg:")) {
       const f = kind.slice(4);
       const lpg = X.buildLPG(m, opts);
@@ -718,6 +804,15 @@
         break;
       }
       case "val-run": busy("Validating exports and running SHACL…"); try { await runValidation(); A.toast("Validation finished."); } catch (e) { A.toast("Validation failed: " + e.message, 6000); } A.renderDrawer(); break;
+      case "shacl-load": try { await loadCustomShapes(); } catch (e) { A.toast("Could not load shapes: " + e.message, 6000); } A.renderDrawer(); break;
+      case "shacl-rerun": busy("Running your SHACL shapes…"); runCustomShapes(await KG.Sparql.engine(), KG.RDF.buildDataset(P.model, datasetOpts())); A.toast("Done."); A.renderDrawer(); break;
+      case "shacl-clear": P.customShapes = null; A.renderDrawer(); break;
+      case "shacl-report": {
+        const ox = await KG.Sparql.engine();
+        const r = new KG.SHACL.Validator(ox, KG.SHACL.TermGraph.fromDataset(KG.RDF.buildDataset(P.model, datasetOpts())), KG.SHACL.graphFromText(ox, P.customShapes.text, "text/turtle")).validate();
+        KG.Export.download(`${slug()}_shacl_report.nt`, KG.SHACL.reportNTriples(r), "application/n-triples");
+        break;
+      }
       case "val-csv": {
         const r = validationReport();
         const rows = r.ifcQuality.flatMap((c) => (c.affected.length ? c.affected : [{}]).map((x) => ({ check: c.title, kind: c.kind, severity: c.severity, failed: c.failed, population: c.population, nodeId: x.id || "", globalId: x.globalId || "", ifcClass: x.ifcClass || "" })));
@@ -793,6 +888,15 @@
       (m.enrichSettings.params[t.dataset.rparam] = m.enrichSettings.params[t.dataset.rparam] || {})[t.dataset.k] = +t.value;
     } else if (t.dataset.cparam) {
       P.contactOpts[t.dataset.cparam] = t.type === "number" ? +t.value : t.value;
+    } else if (t.dataset.ai) {
+      const ai = P.sparql.ai;
+      if (t.dataset.ai === "key") ai.key = t.value.trim();
+      else ai[t.dataset.ai] = t.checked;
+      try {
+        if (ai.remember && ai.key) localStorage.setItem("bim2kg-anthropic-key", ai.key);
+        else localStorage.removeItem("bim2kg-anthropic-key");
+      } catch (e) {}
+      App().renderDrawer();
     } else if (t.dataset.ml) {
       P.ml[t.dataset.ml] = t.type === "number" ? +t.value : t.value;
     } else if (t.dataset.cmpdir !== undefined) {

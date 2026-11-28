@@ -1,21 +1,18 @@
 /* BIM2KnowledgeGraph · IFC Knowledge Graph Studio
- * shapes.js — SHACL shapes for the generated graph profiles, and an
- * in-browser evaluator for the SHACL Core subset they use.
+ * shapes.js — SHACL shapes for the generated graph profiles.
  *
  * The shapes are defined once (below) and turned into
- *   (1) a Turtle shapes graph (export; validated with pySHACL in the tests), and
- *   (2) SPARQL queries evaluated on the Oxigraph store in the browser.
- * Supported: targets sh:targetClass / targetSubjectsOf / targetObjectsOf; paths
- * IRI or sh:inversePath; sh:minCount, sh:maxCount, sh:datatype, sh:nodeKind,
- * sh:pattern, sh:in, sh:hasValue, sh:class, and node-level sh:or of
- * sh:class / (path + sh:hasValue) / (path + sh:minCount 1) alternatives.
- * Subclass reasoning (rdfs:subClassOf*) is not applied because the exported
- * data graph contains no subclass axioms; pySHACL behaves the same on it.
+ *   (1) a Turtle shapes graph (export; validated with pySHACL in the tests),
+ *   (2) validation with the SHACL Core engine in shacl.js (validateCore; also for user-supplied shapes), and
+ *   (3) a SPARQL translation evaluated on Oxigraph (validate), kept as an independent cross-check:
+ *       both must give identical per-shape results. The translation covers only the constructs
+ *       these built-in shapes use (targets, IRI / inverse paths, min/maxCount, datatype, nodeKind,
+ *       pattern, in, hasValue, class, node-level sh:or).
  */
 (function (KG) {
   "use strict";
   const NS = KG.Vocab.NS;
-  NS.b2kgsh = "https://isaddiq.github.io/BIM2KG/shapes#";
+  NS.b2kgsh = "https://isaddiq.github.io/BIM2KnowledgeGraph/shapes#";
   const X = (c) => {
     const i = c.indexOf(":");
     return NS[c.slice(0, i)] + c.slice(i + 1);
@@ -164,5 +161,72 @@
     return { conforms: violations === 0, violations, warnings: [...byShape.values()].filter((s) => s.severity === "Warning").reduce((a, s) => a + s.violations, 0), results, byShape: [...byShape.values()], checked: queries().length };
   }
 
-  KG.Shapes = { SHAPES, toTurtle, queries, validate };
+  /**
+   * Validate with the full SHACL Core engine (shacl.js) instead of the SPARQL translation.
+   * data: a KG.RDF dataset, an Oxigraph store, N-Quads text or a KG.SHACL.TermGraph (all graphs are read as one union graph). shapesTurtle defaults to the
+   * built-in shapes; any SHACL Core shapes graph may be passed (e.g. uploaded by the user).
+   * Returns the same summary as validate() plus engine metadata; results are grouped by the
+   * node shape that owns the failing (property) shape.
+   */
+  function validateCore(ox, data, shapesTurtle = toTurtle(), opts = {}) {
+    const SH = "http://www.w3.org/ns/shacl#";
+    const t0 = (typeof performance !== "undefined" ? performance : Date).now();
+    const G = KG.SHACL.graphFromText(ox, shapesTurtle, "text/turtle");
+    // one bulk read into a JS index: per-call Oxigraph match() crosses the WASM boundary and is ~100× slower
+    const D = data instanceof KG.SHACL.TermGraph ? data
+      : Array.isArray(data?.quads) ? KG.SHACL.TermGraph.fromDataset(data) // KG.RDF dataset: fastest, no WASM terms
+      : typeof data === "string" ? KG.SHACL.graphFromText(ox, data, opts.format || "application/n-quads")
+      : new KG.SHACL.TermGraph(data.match(null, null, null, null));
+    const v = new KG.SHACL.Validator(ox, D, G);
+    const rep = v.validate({ limit: opts.limit || 200000 });
+    const ownerOf = (sh) => {
+      let cur = sh;
+      for (let i = 0; i < 8; i++) {
+        const up = G.match(null, ox.namedNode(SH + "property"), cur)[0];
+        if (!up) break;
+        cur = up.subject;
+      }
+      return cur;
+    };
+    const local = (t) => (t.termType === "NamedNode" ? t.value.replace(/^.*[#/]/, "") : "_:" + t.value);
+    const builtIn = new Map(SHAPES.map((x) => [X("b2kgsh:" + x.id), x]));
+    const byShape = new Map();
+    const entry = (t) => {
+      const k = t.termType + t.value;
+      if (!byShape.has(k)) {
+        const b = builtIn.get(t.value);
+        const name = v.obj(G, t, SH + "name")?.value;
+        const sev = (v.obj(G, t, SH + "severity")?.value || SH + "Violation").replace(SH, "");
+        byShape.set(k, { id: b ? b.id : local(t), iri: t.termType === "NamedNode" ? t.value : null, title: b ? b.title : name || local(t), severity: b ? b.severity : sev, violations: 0, components: {} });
+      }
+      return byShape.get(k);
+    };
+    // list every node shape (even when it produced no results)
+    const isShape = (t) => G.match(t, ox.namedNode(RDFT), ox.namedNode(SH + "NodeShape")).length || ["targetClass", "targetNode", "targetSubjectsOf", "targetObjectsOf"].some((p) => G.match(t, ox.namedNode(SH + p), null).length);
+    const RDFT = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    for (const q of G.match(null, null, null)) if (q.subject.termType === "NamedNode" && isShape(q.subject)) entry(q.subject);
+    const results = [];
+    const limit = opts.limitPerShape || 2000;
+    for (const r of rep.results) {
+      const owner = ownerOf(r.sourceShape);
+      const e = entry(owner);
+      const sev = r.severity.value.replace(SH, "");
+      if (!builtIn.has(owner.value)) e.severity = e.violations ? e.severity : sev;
+      e.violations++;
+      const comp = "sh:" + r.sourceConstraintComponent.replace(SH, "").replace(/ConstraintComponent$/, "");
+      const ck = comp + (r.pathKey ? " " + r.pathKey : "");
+      e.components[ck] = (e.components[ck] || 0) + 1;
+      if (e.violations <= limit) results.push({ shape: e.id, severity: sev, component: comp, path: r.pathKey || "", focus: r.focusNode.value, value: r.value?.value, message: r.message?.length ? r.message.join(" ") : e.title });
+    }
+    const list = [...byShape.values()];
+    const count = (sev) => rep.results.filter((r) => r.severity.value === SH + sev).length;
+    return {
+      engine: "SHACL Core engine (shacl.js)", custom: !!opts.custom,
+      conforms: rep.conforms, violations: count("Violation"), warnings: count("Warning"), infos: count("Info"),
+      results, byShape: list, checked: rep.focusChecks, shapes: rep.shapes, truncated: rep.results.length >= (opts.limit || 200000),
+      ms: (typeof performance !== "undefined" ? performance : Date).now() - t0, report: rep,
+    };
+  }
+
+  KG.Shapes = { SHAPES, toTurtle, queries, validate, validateCore };
 })((window.KG = window.KG || {}));

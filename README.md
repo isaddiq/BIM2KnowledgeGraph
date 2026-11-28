@@ -4,7 +4,7 @@
 
 **From IFC model to a traceable knowledge graph, entirely in your browser.**
 
-[Open the app](https://isaddiq.github.io/BIM2KG/) · [Try the demo tower](https://isaddiq.github.io/BIM2KG/?sample=tower) · [Feature matrix](docs/FEATURES.md) · [Mapping](docs/MAPPING.md) · [MIT License](LICENSE)
+[Open the app](https://isaddiq.github.io/BIM2KnowledgeGraph/) · [Try the demo tower](https://isaddiq.github.io/BIM2KnowledgeGraph/?sample=tower) · [Ontology & shapes](https://isaddiq.github.io/BIM2KnowledgeGraph/ontology/) · [MIT License](LICENSE)
 
 </div>
 
@@ -16,6 +16,29 @@ IFC files are processed in the browser and never uploaded. Libraries (d3, force-
 
 > Using Revit or ArchiCAD? Export an IFC file from the authoring tool and open it here. The bundled *Office blocks* sample is an unmodified Revit 2021 IFC2x3 export.
 
+## Screenshots
+
+<p align="center"><img src="assets/img/screenshots/home.png" alt="Start page: open an IFC file or try a sample; live preview of a knowledge graph" width="900" /></p>
+<p align="center"><sub>Start page. Open an <code>.ifc</code> / <code>.ifczip</code> file or one of the samples; nothing is uploaded.</sub></p>
+
+<p align="center"><img src="assets/img/screenshots/graph-3d.png" alt="Spatial hierarchy of the Seoul Exchange Tower next to its 3D model" width="900" /></p>
+<p align="center"><sub>Knowledge graph next to the IFC model (Seoul Exchange Tower, 5,580 products). Selecting a node highlights its products in 3D and picking a product selects its node; view buttons, X-ray, storey filter and section slider are on the 3D panel.</sub></p>
+
+<table>
+<tr>
+<td width="50%"><img src="assets/img/screenshots/graph.png" alt="Spatial hierarchy lens of the sample building" /></td>
+<td width="50%"><img src="assets/img/screenshots/graph-inspector.png" alt="A space selected, with its identity, location and ontology alignment in the inspector" /></td>
+</tr>
+<tr>
+<td><sub>Spatial hierarchy lens: project → site → building → storeys → spaces → elements.</sub></td>
+<td><sub>Selecting a node opens the inspector: GlobalId, STEP id, spatial location, IFC inheritance and ontology terms.</sub></td>
+</tr>
+</table>
+
+<p align="center"><img src="assets/img/screenshots/query.png" alt="A plain-language question translated to SPARQL and answered" width="900" /></p>
+<p align="center"><sub>Query workspace: “How many external walls are on the ground floor?” is shown with its interpretation and the SPARQL that was run on the graph in the browser.</sub></p>
+
+
 ## What it does
 
 | Capability | Details |
@@ -24,11 +47,11 @@ IFC files are processed in the browser and never uploaded. Libraries (d3, force-
 | **Semantic model** | Every objectified `IfcRel*` becomes a typed edge with its IFC relationship class, STEP id and GlobalId. Property and quantity sets with unit type, SI scale and QUDT unit; occurrences inherit type properties per property. Materials (layers, constituents, profiles, material properties), classifications, documents, ports, systems, zones, tasks with schedule times, resources, presentation layers. |
 | **Enrichment** | Configurable rules, each with rule id, method, parameters and verification state: hosting; MEP flow (`feeds` only when FlowDirection supports it, otherwise undirected); space adjacency from CorrespondingBoundary pairs or from boundary-surface geometry (otherwise an unverified candidate); door / stair / lift access; storey order; building containment; geometric touches / intersects / near on triangulated geometry; robot-navigation accessibility. |
 | **Graph profiles** | L0 full fidelity · L1 simplified semantic · L2 spatial & topology · L2 MEP systems · L3 material & component · L3 construction process · L3 digital twin · L3 robot navigation. Each profile lists what it omits. |
-| **Ontologies** | BOT (default), ifcOWL class alignment (IFC2X3_TC1 / IFC4_ADD2_TC1), LBD PROPS, QUDT, PROV-O, and optionally BEO, Brick 1.4 + RealEstateCore, OPM, SOSA/SSN, GeoSPARQL, OMG/FOG, SAREF4BLDG. Mappings are domain-checked and verified against the published ontologies ([details](docs/MAPPING.md)). |
+| **Ontologies** | BOT (default), ifcOWL class alignment (IFC2X3_TC1 / IFC4_ADD2_TC1) plus a full ifcOWL export (every STEP instance and attribute, IFCtoRDF conventions), LBD PROPS, QUDT, PROV-O, and optionally BEO, Brick 1.4 + RealEstateCore, OPM, SOSA/SSN, GeoSPARQL, OMG/FOG, SAREF4BLDG. Mappings are domain-checked and verified against the published ontologies. |
 | **Studio** | Workspaces: **Explore** (lenses, filters, inspector, node table, property catalogue) · **Query** (SPARQL editor with templates, plain-language questions, property filter) · **Analyse** (network analytics, enrichment rules) · **Quality** (validation dashboard, model health) · **Export** (profiles, ontologies, formats, package) · **Tools** (version comparison, operational data, ML dataset, material passport, benchmark). |
-| **3D** | Synchronised IFC viewer (web-ifc + three.js): selecting a node highlights its products, picking a product selects its node; materials, types, systems and zones highlight their products; isolate, hide, zoom, multi-select. |
+| **3D** | Synchronised IFC viewer (web-ifc + three.js): selecting a node highlights its products, picking a product selects its node; materials, types, systems and zones highlight their products. Batched rendering (a 5,580-product tower draws in 3 calls), smooth damped orbit with zoom to cursor, double-click to orbit around a point, view buttons (home, top, front, sides), X-ray, storey filter, section slider, hover names, keyboard shortcuts (F fit, H home, Esc clear). |
 | **Lenses** | Knowledge graph · Spatial hierarchy · Breakdown tree · Types & classification · Materials · Information structure · Schema meta-graph · Space adjacency (with space syntax) · Physical topology · MEP systems & flow · Robot navigation · Construction process. |
-| **Validation** | Up to 26 IFC information-quality checks (the set depends on what the model contains), split into IFC data problems, missing optional information and converter limitations; RDF round-trip of every format; SHACL shapes (SHACL Core subset in the browser, cross-checked with pySHACL); downloadable report. |
+| **Validation** | Up to 26 IFC information-quality checks (the set depends on what the model contains), split into IFC data problems, missing optional information and converter limitations; RDF round-trip of every format; SHACL Core engine in the browser (passes all 98 tests of the W3C SHACL Core test suite, results cross-checked with pySHACL); load your own SHACL shapes (.ttl); downloadable report. |
 | **Export** | RDF: Turtle, JSON-LD, TriG, N-Quads, N-Triples, RDF/XML (named graphs for extracted, derived, provenance and metadata). Property graph: GraphML, GEXF, nodes / edges CSV, JSON, Neo4j Cypher. Export package (.zip) with metadata, validation, mapping, warnings and statistics. Vocabulary and SHACL shapes. ML dataset for PyTorch Geometric / DGL / NetworkX. SVG / PNG figures. |
 
 ### Shareable views
@@ -53,26 +76,23 @@ Samples: `ifc` (Riverside Community Hub), `tower`, `office`, `large`. Lenses: `k
 | [`sample-building.ifc`](samples/sample-building.ifc) | IFC4 | Geometry-free semantic model with types, materials, Uniclass references, ports and systems, plus deliberate data-quality issues for the health audit. |
 | [`LargeBuilding.ifc`](samples/LargeBuilding.ifc) | IFC2x3 | Revit 2021 export with presentation layers and IfcRelConnectsPathElements. [BIM Whale samples](https://github.com/andrewisen/bim-whale-ifc-samples) by André Wisén, MIT ([licence](samples/LICENSE-LargeBuilding.txt)). |
 | [`BEMDemoOffice-SB.ifc`](samples/BEMDemoOffice-SB.ifc) | IFC4 | Two-storey office with second-level space boundaries. MIT. |
-| [`tests/fixtures/process-mep-fixture*.ifc`](tests/fixtures) | IFC4 | Generated test fixtures: 4D schedule, task sequences, ports with undirected / conflicting / directed flow, a duplicate GlobalId, and a modified v2 for version comparison. |
 
-## Testing
+## Verification
 
-```bash
-npm install                                   # test tooling only (Oxigraph, web-ifc, puppeteer-core)
-npm test                                      # 225 checks: extraction vs web-ifc, enrichment, every export re-parsed, SHACL, SPARQL, comparison
-pip install rdflib pyshacl networkx
-python tests/validate_exports.py tests/out    # 145 independent checks with rdflib, pySHACL and NetworkX
-npm run test:e2e                              # 21 checks in a real Chrome (set CHROME_PATH if needed)
-node tests/benchmarks-md.mjs                  # regenerate docs/BENCHMARKS.md from the last test run
-```
+The converter is tested outside this repository (the test suites are not part of the published site). Last run, 28 November 2026:
 
-Results of the last run, the audit of the original code and the status of every feature are in [docs/FEATURES.md](docs/FEATURES.md); measured timings in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+| Suite | Checks | What it verifies |
+| --- | ---: | --- |
+| Node (Oxigraph, web-ifc) | 258 | extraction against the independent web-ifc parser on 5 models, enrichment rules, every RDF and property-graph export re-parsed, full ifcOWL conversion, SHACL, SPARQL, plain-language answers against counts computed from the model, version comparison |
+| Python (rdflib, pySHACL, NetworkX) | 159 | exports parse in rdflib, pySHACL gives the same per-shape results as the browser (also on a deliberately damaged graph), ifcOWL output uses only classes and properties of the official ifcOWL files with valid domains and ranges, GraphML / GEXF load in NetworkX, ML datasets |
+| Browser (Chrome) | 34 | every workspace, SPARQL and questions, validation, custom SHACL shapes, export package, 3D picking, views, X-ray, storey filter and section, graph ⇄ 3D selection |
+| W3C SHACL Core test suite | 98 / 98 | the in-browser SHACL engine |
 
 ## Limitations
 
-* **ifcOWL** is class alignment (rdf:type), not a full ifcOWL / IFCtoRDF conversion. No ifcOWL ontology exists for IFC4x3.
-* **SHACL** in the browser supports a documented SHACL Core subset (no subclass reasoning).
-* **Plain-language questions** are rule-based and answer a fixed set of question types; no external AI service is used.
+* **ifcOWL**: the main graph uses ifcOWL for class alignment; the complete ifcOWL graph is a separate export (IFC2X3 and IFC4 only; no ifcOWL ontology exists for IFC4x3).
+* **SHACL**: SHACL Core only; SHACL-SPARQL constraints and SHACL-AF rules are not supported.
+* **Plain-language questions**: the local translator combines element class, location, material, system, property conditions (with unit conversion), missing data, counts / sums / averages, ranking and grouping, and declines anything it cannot fully interpret. Other questions need the optional Claude translator and your own Anthropic API key; only the question and a schema summary are sent, never the IFC file. Check the SPARQL it writes.
 * **Cypher** exports are checked structurally but were not executed against Neo4j in the test environment. There is no in-browser Cypher engine; use SPARQL in the app.
 * **Geometry**: adjacency uses space-boundary surfaces; contact inference needs the 3D viewer's triangulation. Models without boundary geometry get unverified adjacency candidates only.
 * **Not implemented**: multi-model federation in one workspace, Web Worker parsing (the parser yields to the UI instead).
@@ -95,18 +115,18 @@ assets/js/studio/
   contacts.js              geometric contact inference on triangles
   profiles.js              graph profiles and robot-navigation assessment
   rdf.js                   RDF dataset and serialisers (Turtle, TriG, NT, NQ, JSON-LD, RDF/XML)
-  shapes.js                SHACL shapes and in-browser evaluator
-  sparql.js / nlq.js       Oxigraph SPARQL, templates, plain-language questions
+  ifcowl.js                full ifcOWL conversion (ifcowl-schema-*.js: generated attribute tables)
+  shacl.js / shapes.js     SHACL Core engine; built-in shapes
+  sparql.js / nlq.js       Oxigraph SPARQL, templates, plain-language questions (+ optional Claude translator)
   exporters.js             property-graph exports (GraphML, GEXF, CSV, JSON, Cypher), view exports
   compare.js / mlexport.js version comparison, ML datasets
   analytics.js / health.js network metrics, information-quality checks
   views.js / renderer.js   lenses and graph rendering
   viewer3d.js              web-ifc + three.js viewer
   panels.js / app.js       studio workspaces and UI controller
+assets/img/screenshots/    README screenshots
 ontology/                  b2kg vocabulary and SHACL shapes (served at /ontology)
-docs/                      FEATURES.md, MAPPING.md, BENCHMARKS.md
 samples/                   example IFC models
-tests/                     Node, Python and browser test suites, fixtures, original-converter baseline
 ```
 
 There is no build step. Serve the folder over HTTP (for example `python -m http.server`) and open `http://localhost:8000/`. Opening `index.html` from disk works for your own files, but the samples need HTTP. A modern browser with WebAssembly and ES modules is required.
@@ -120,7 +140,7 @@ There is no build step. Serve the folder over HTTP (for example `python -m http.
   year         = {2026},
   version      = {2.0.0},
   publisher    = {GitHub},
-  howpublished = {\url{https://github.com/isaddiq/BIM2KG}},
+  howpublished = {\url{https://github.com/isaddiq/BIM2KnowledgeGraph}},
 }
 ```
 
