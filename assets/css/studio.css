@@ -212,7 +212,8 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 11px; line-hei
 .topbar-tools { display: flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
 .coffee-btn { background: #ffdd00; border-color: #e6c700; color: #1a1300; font-weight: 600; }
 .btn.coffee-btn:hover { background: #ffe633; border-color: #d4b800; color: #1a1300; }
-body:not(.on-start) .coffee-btn { display: none; }
+body:not(.on-start) .coffee-btn .lbl { display: none; }
+body:not(.on-start) .coffee-btn { padding: 0 9px; }
 
 /* menus */
 .menu { position: relative; }
