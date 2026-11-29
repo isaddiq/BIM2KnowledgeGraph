@@ -210,6 +210,9 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 11px; line-hei
 .kg-spacer { flex: 1 1 auto; min-width: 8px; }
 .kg-top-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .topbar-tools { display: flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
+.coffee-btn { background: #ffdd00; border-color: #e6c700; color: #1a1300; font-weight: 600; }
+.btn.coffee-btn:hover { background: #ffe633; border-color: #d4b800; color: #1a1300; }
+body:not(.on-start) .coffee-btn { display: none; }
 
 /* menus */
 .menu { position: relative; }
@@ -627,7 +630,8 @@ body.drag-over:not(.on-start) .kg-stage::after { content: "Drop an .ifc or .ifcz
   .kg-inspector { width: min(var(--insp-w), 100%); }
   .brand-full { display: none; }
   .brand-short { display: inline; }
-  .file-chip, .stage-stats, #btnExport .lbl, #btnOpen .lbl { display: none; }
+  .file-chip, .stage-stats, #btnExport .lbl, #btnOpen .lbl, .coffee-btn .lbl { display: none; }
+  .coffee-btn { padding: 0 9px; }
   :root { --drawer-h: 240px; }
   .kg-top { padding: 0 8px; gap: 6px; }
   .topbar-tools { padding-left: 2px; border-left: 0; }
