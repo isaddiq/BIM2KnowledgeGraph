@@ -44,6 +44,7 @@
     coverage: null,
     validation: null,
     customShapes: null, // { name, text, bytes, result, error }
+    exchange: null, // contracted exchange (IDS): { name, bytes, text, sha256, doc, result, scope, error }
     compare: null,
     compareModel: null,
     compareDirection: "current-is-old",
@@ -76,6 +77,7 @@
     P.timeseries = [];
     P.tsInfo = null;
     if (m && m.nodes.size > 20000) P.exp.profile = "semantic";
+    if (P.exchange) runExchange(); // a loaded IDS is checked again against the new model
   }
   function onViewer(v) {
     P.viewer = v;
@@ -479,6 +481,7 @@
     return `${kpis([[s.checks.toLocaleString(), "Checks"], [s.passed.toLocaleString(), "Passed"], [s.failed.toLocaleString(), "Failed (errors / violations)"], [s.warnings.toLocaleString(), "Warnings"], [s.unsupported.toLocaleString(), "Unsupported mappings"], [s.missing.toLocaleString(), "Missing-data findings"], [s.anomalies.toLocaleString(), "Relationship anomalies", `${s.unresolved} unresolved refs`], [pct(s.completeness), "Graph completeness", "IfcRoot objects converted"]])}
       <div class="toolbar"><b>Export validity &amp; SHACL</b><span class="grow"></span><button class="btn sm primary" data-act="val-run">${v ? "Re-run" : "Run"} RDF, export &amp; SHACL validation</button><button class="btn sm" data-act="exp" data-v="shapes">Shapes (.ttl)</button><button class="btn sm" data-act="exp" data-v="validation">Download report (JSON)</button><button class="btn sm" data-act="val-csv">Findings (CSV)</button></div>
       <div class="card" style="margin-bottom:12px">${rdf}</div>
+      ${exchangeCard()}
       ${custom}
       <div class="grid-3">${byKind}</div>
       ${convRows.length ? `<div class="card" style="margin-top:12px"><h4>Conversion report</h4>${table([{ label: "Category" }, { label: "Item" }, { label: "Count", num: true }, { label: "Detail" }], convRows, { max: 240 })}</div>` : ""}`;
@@ -495,6 +498,102 @@
       exportValidation: P.validation ? { profile: P.validation.profile, ontologies: P.validation.ontologies, counts: P.validation.counts, formats: P.validation.formats, shacl: { conforms: P.validation.shacl.conforms, violations: P.validation.shacl.violations, warnings: P.validation.shacl.warnings, byShape: P.validation.shacl.byShape, results: P.validation.shacl.results.slice(0, 2000) } } : "not run",
       mapping: (() => { const c = coverage(); return { predicates: c.mapping.predicates, classes: c.mapping.classes, unmapped: c.mapping.unmapped, ifcowlMissing: c.mapping.ifcowlMissing, warnings: c.warnings }; })(),
     };
+  }
+
+  // ═════════════════════════ Contracted exchange (IDS) ═════════════════════════
+  async function loadExchange(text, name, bytes) {
+    await KG.IDS.loadSchema();
+    const doc = KG.IDS.parse(text);
+    P.exchange = { name, bytes, text, doc, sha256: await KG.IDS.sha256(text), result: null, scope: null, error: "" };
+    runExchange();
+  }
+  function runExchange() {
+    const x = P.exchange;
+    if (!x || !P.model) return;
+    try {
+      if (!KG.IdsSchema) throw new Error("The IFC schema tables are not loaded yet; press Re-check.");
+      x.result = KG.IDS.check(P.model.step, x.doc);
+      x.scope = KG.IDS.scope(P.model, x.result);
+      x.error = "";
+    } catch (e) {
+      x.result = null;
+      x.scope = null;
+      x.error = e.message;
+    }
+  }
+  const exchangeMeta = () => {
+    const x = P.exchange;
+    return { title: x.doc.info.title || x.name, file: x.name, sha256: x.sha256, version: x.doc.info.version || "", note: `Graph restricted to the objects and properties that the IDS “${x.doc.info.title || x.name}” asks for. IDS states requirements; it does not close a model view.` };
+  };
+  /** Export options for the exchange graph: the in-scope nodes (full profile) with only the required properties. */
+  const exchangeOpts = () => ({ ...datasetOpts(P.exchange.scope.nodes), profile: "full", propFilter: P.exchange.scope.propFilter, exchange: exchangeMeta() });
+  function exportExchange(kind) {
+    const m = P.model;
+    const X = KG.Export;
+    const opts = exchangeOpts();
+    const tag = `${slug()}_exchange`;
+    if (kind.startsWith("rdf:")) {
+      const f = kind.slice(4);
+      const ds = KG.RDF.buildDataset(m, opts);
+      X.download(`${tag}.${KG.RDF.FORMATS[f].ext}`, KG.RDF.serialize(ds, f), KG.RDF.FORMATS[f].mime);
+      return;
+    }
+    const lpg = X.buildLPG(m, opts);
+    const f = kind.slice(4);
+    if (f === "graphml") X.download(`${tag}.graphml`, X.lpgGraphML(lpg), "application/xml");
+    else if (f === "json") X.download(`${tag}.json`, X.lpgJSON(lpg), "application/json");
+    else if (f === "csv") {
+      const c = X.lpgCSV(lpg);
+      X.download(`${tag}_nodes.csv`, c.nodes, "text/csv");
+      setTimeout(() => X.download(`${tag}_edges.csv`, c.edges, "text/csv"), 400);
+    }
+  }
+  function exchangeReport() {
+    const x = P.exchange, r = x.result, sc = x.scope, m = P.model;
+    return {
+      generator: `BIM2KnowledgeGraph ${KG.Vocab.VERSION}`, createdAt: new Date().toISOString(),
+      ids: { file: x.name, sha256: x.sha256, ...x.doc.info },
+      model: { file: m.meta.fileName, sha256: m.meta.sourceHash, schema: m.meta.schema, checkedAs: r.schema },
+      summary: r.summary,
+      scope: { objectsInExchange: sc.inScope.size, requiredItemsPresent: sc.present, requiredItemsMissing: sc.missing, objectsOutsideExchange: sc.outside.length, outsideByClass: sc.outsideByClass, propertiesRequired: sc.propsIn, propertiesOutsideExchange: sc.propsOut, note: "IDS states requirements; it does not close a model view. 'Outside the exchange' means not asked for by any specification." },
+      specifications: r.specs.map((s) => ({
+        name: s.name, identifier: s.identifier, description: s.description, status: s.status, cardinality: s.cardinality, ifcVersion: s.ifcVersion, note: s.note || "", reason: s.reason, issues: s.issues,
+        applicability: s.applicability, requirements: s.requirements, applicable: s.applicable.length, passed: s.passed, failed: s.failed,
+        failures: (s.cardinality === "prohibited" ? s.applicable.map((id) => ({ id, items: [{ reason: "matches a prohibited specification" }] })) : s.failures).map((f) => ({ stepId: f.id, globalId: r.guidOf(f.id), ifcClass: r.classOf(f.id), name: r.nameOf(f.id), problems: f.items.map((i) => ({ requirement: i.facet != null ? s.requirements[i.facet] : "", reason: i.reason })) })),
+      })),
+    };
+  }
+  function exchangeCard() {
+    const x = P.exchange;
+    const buttons = x
+      ? `<button class="btn sm" data-act="ids-load">Load other IDS</button><button class="btn sm" data-act="ids-run">Re-check</button><button class="btn sm" data-act="ids-clear">Remove</button>`
+      : `<button class="btn sm" data-act="ids-load">Load IDS (.ids)</button><button class="btn sm" data-act="ids-sample" title="An example exchange written for the bundled sample building">Example IDS</button>`;
+    const head = `<div class="toolbar"><b>Contracted information exchange (IDS)</b><span class="grow"></span>${buttons}</div>`;
+    const wrap = (inner) => `<div class="card" style="margin-bottom:12px">${head}${inner}</div>`;
+    if (!x) return wrap(`<div class="muted small">Load the exchange the project contracted, as a buildingSMART IDS 1.0 file (Information Delivery Specification). Each specification is checked on the IFC data in this browser: which objects it applies to, and whether each one has the attributes, properties, classifications, materials and relationships it requires. The graph is then sorted into what the exchange asks for and the file has, what it asks for and the file lacks, and what the file contains outside the exchange. Nothing is uploaded.</div>`);
+    if (!x.result) return wrap(`<div class="nl-res warn"><b>Not checked:</b> ${esc(x.error || "press Re-check")}</div>`);
+    const r = x.result, s = r.summary, sc = x.scope, m = P.model;
+    const node = (id) => sc.nodeOf.get(id);
+    const crumb = (id) => (node(id) ? `<button class="crumb" data-goto="${esc(node(id))}">${esc(m.nodes.get(node(id)).label)}</button>` : `<span class="mono small">${esc(r.classOf(id))} #${id}</span>`);
+    const badge = (st) => (st === "pass" ? '<span class="ok">✔ met</span>' : st === "fail" ? '<b class="bad">✖ not met</b>' : st === "invalid" ? '<b class="bad">invalid IDS</b>' : `<span class="muted">${esc(st)}</span>`);
+    const ran = s.specifications - s.skipped;
+    const specRows = r.specs.map((p, i) => `<tr><td>${badge(p.status)}</td><td><b>${esc(p.name)}</b>${p.identifier ? ` <span class="muted small">${esc(p.identifier)}</span>` : ""}
+        <div class="muted small">Applies to: ${esc(p.applicability.join(" · "))}${p.requirements.length ? `<br>Requires: ${esc(p.requirements.join(" · "))}` : ""}</div>
+        ${[p.note, p.reason, ...p.issues].filter(Boolean).map((t) => `<div class="small" style="color:var(--warn,#b45309)">${esc(t)}</div>`).join("")}</td>
+      <td>${esc(p.cardinality)}</td><td class="num">${p.applicable.length.toLocaleString()}</td><td class="num">${p.passed.toLocaleString()}</td><td class="num">${p.failed ? `<b class="bad">${p.failed.toLocaleString()}</b>` : "0"}</td>
+      <td>${p.failed || (p.cardinality === "prohibited" && p.applicable.length) ? `<button class="btn sm" data-act="ids-show" data-v="${i}">Show</button>` : ""}</td></tr>`);
+    const fails = r.specs.flatMap((p) => p.failures.map((f) => ({ p, f }))).slice(0, 150);
+    const failRows = fails.map(({ p, f }) => `<tr><td>${crumb(f.id)}</td><td class="muted small">${esc(r.classOf(f.id))}</td><td class="small">${esc(p.name)}</td><td class="small">${f.items.map((i) => esc(i.reason)).join("<br>")}</td></tr>`);
+    const outside = Object.entries(sc.outsideByClass).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c, n]) => `${esc(c)} ${n.toLocaleString()}`).join(" · ");
+    return wrap(`<div class="muted small" style="margin:4px 0">${esc(x.doc.info.title || x.name)}${x.doc.info.version ? ` · version ${esc(x.doc.info.version)}` : ""} · ${esc(x.name)} · IDS SHA-256 <span class="mono">${esc(x.sha256.slice(0, 12))}…</span> · checked as ${esc(r.schema)} in ${Math.round(r.ms)} ms</div>
+      ${kpis([[`${s.passed} / ${ran}`, "Specifications met", s.invalid ? `${s.invalid} invalid` : ""], [sc.inScope.size.toLocaleString(), "Objects in the exchange"], [sc.present.toLocaleString(), "Required items present"], [sc.missing.toLocaleString(), "Required items missing or wrong", `${s.failingInstances.toLocaleString()} objects`], [sc.outside.length.toLocaleString(), "Objects outside the exchange"], [sc.propsOut.toLocaleString(), "Properties outside the exchange", `on objects in it; ${sc.propsIn.toLocaleString()} required`]])}
+      <div class="toolbar" style="margin-top:8px"><button class="btn sm" data-act="ids-missing" ${s.failingInstances ? "" : "disabled"}>Show missing in graph</button><button class="btn sm" data-act="ids-scope">Show exchange graph</button><span class="grow"></span>
+        <button class="btn sm" data-act="ids-csv">Report (CSV)</button><button class="btn sm" data-act="ids-json">Report (JSON)</button><button class="btn sm" data-act="ids-scope-csv" title="Every object, and every property of the objects in the exchange, marked in or outside the exchange">Scope (CSV)</button></div>
+      ${table([{ label: "" }, { label: "Specification" }, { label: "Cardinality" }, { label: "Applicable", num: true }, { label: "Met", num: true }, { label: "Not met", num: true }, { label: "" }], specRows, { max: 320 })}
+      ${failRows.length ? `<details><summary>First ${failRows.length} objects that do not meet the exchange</summary>${table([{ label: "Object" }, { label: "IFC class" }, { label: "Specification" }, { label: "Missing or wrong" }], failRows, { max: 300 })}</details>` : ""}
+      <div class="toolbar" style="margin-top:8px"><b class="small">Exchange graph</b><span class="muted small">${sc.nodes.size.toLocaleString()} nodes: the objects in the exchange, with only the properties it requires, and the nodes its material, classification and part-of requirements refer to</span><span class="grow"></span>
+        <button class="btn sm" data-act="ids-exp" data-v="rdf:ttl">Turtle</button><button class="btn sm" data-act="ids-exp" data-v="rdf:jsonld">JSON-LD</button><button class="btn sm" data-act="ids-exp" data-v="lpg:graphml">GraphML</button><button class="btn sm" data-act="ids-exp" data-v="lpg:csv">Nodes + edges CSV</button></div>
+      <div class="muted small" style="margin-top:6px">Outside the exchange: ${outside || "nothing"}. IDS lists what is required; it does not close the model view, so “outside the exchange” means “not asked for by any specification”, not “not allowed”. Model view conformance itself is not checked.</div>`);
   }
 
   // ═════════════════════════ Enrichment ═════════════════════════
@@ -878,6 +977,51 @@
       case "shacl-load": try { await loadCustomShapes(); } catch (e) { A.toast("Could not load shapes: " + e.message, 6000); } A.renderDrawer(); break;
       case "shacl-rerun": busy("Running your SHACL shapes…"); runCustomShapes(await KG.Sparql.engine(), KG.RDF.buildDataset(P.model, datasetOpts())); A.toast("Done."); A.renderDrawer(); break;
       case "shacl-clear": P.customShapes = null; A.renderDrawer(); break;
+      case "ids-load": case "ids-sample": {
+        try {
+          let text, name, bytes;
+          if (a === "ids-sample") {
+            const res = await fetch("samples/sample-building-handover.ids");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            text = await res.text();
+            name = "sample-building-handover.ids";
+            bytes = text.length;
+          } else {
+            const f = await pickFile(".ids,.xml");
+            if (!f) break;
+            text = await f.text();
+            name = f.name;
+            bytes = f.size;
+          }
+          busy("Checking the model against the IDS…");
+          await loadExchange(text, name, bytes);
+          const r = P.exchange.result;
+          A.toast(r ? `IDS checked: ${r.summary.passed} of ${r.summary.specifications} specifications met.` : P.exchange.error, 5000);
+        } catch (e) { A.toast("Could not load the IDS: " + e.message, 7000); }
+        A.renderDrawer();
+        break;
+      }
+      case "ids-run": runExchange(); A.toast(P.exchange?.error || "IDS checked again."); A.renderDrawer(); break;
+      case "ids-clear": P.exchange = null; A.renderDrawer(); break;
+      case "ids-show": case "ids-missing": case "ids-scope": {
+        const x = P.exchange;
+        if (!x?.result) break;
+        const toNode = (id) => x.scope.nodeOf.get(id);
+        let ids, title;
+        if (a === "ids-scope") { ids = new Set(x.scope.nodes); title = `Exchange graph “${x.doc.info.title || x.name}”: ${x.scope.inScope.size} objects in the exchange and the nodes their requirements refer to.`; }
+        else {
+          const specs = a === "ids-show" ? [x.result.specs[+v]] : x.result.specs;
+          ids = new Set(specs.flatMap((s) => (s.cardinality === "prohibited" ? s.applicable : s.failures.map((f) => f.id))).map(toNode).filter(Boolean));
+          title = a === "ids-show" ? `IDS “${specs[0].name}”: ${ids.size} objects that do not meet it.` : `IDS “${x.doc.info.title || x.name}”: ${ids.size} objects with missing or wrong information.`;
+        }
+        if (!ids.size) { A.toast("No graph nodes to show."); break; }
+        A.showSubgraph(ids, title, ids);
+        break;
+      }
+      case "ids-csv": KG.Export.download(`${slug()}_ids_report.csv`, KG.Export.toCSV(KG.IDS.reportRows(P.exchange.result, P.exchange.doc)), "text/csv"); break;
+      case "ids-json": KG.Export.download(`${slug()}_ids_report.json`, JSON.stringify(exchangeReport(), null, 1), "application/json"); break;
+      case "ids-scope-csv": KG.Export.download(`${slug()}_exchange_scope.csv`, KG.Export.toCSV(KG.IDS.scopeRows(P.model, P.exchange.scope)), "text/csv"); break;
+      case "ids-exp": exportExchange(v); break;
       case "shacl-report": {
         const ox = await KG.Sparql.engine();
         const r = new KG.SHACL.Validator(ox, KG.SHACL.TermGraph.fromDataset(KG.RDF.buildDataset(P.model, datasetOpts())), KG.SHACL.graphFromText(ox, P.customShapes.text, "text/turtle")).validate();

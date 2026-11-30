@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Example information exchange for the bundled sample building (samples/sample-building.ifc).
+     It is written for BIM2KnowledgeGraph as a demonstration of IDS 1.0 and is not a published standard. -->
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+  <info>
+    <title>Example handover exchange: walls, doors and spaces</title>
+    <version>1.0</version>
+    <description>Demonstration exchange for the BIM2KnowledgeGraph sample building. Not a published standard.</description>
+    <purpose>Handover to facility management</purpose>
+    <milestone>Handover</milestone>
+  </info>
+  <specifications>
+    <specification name="Walls state whether they are external and load-bearing" ifcVersion="IFC4" identifier="EX-01" description="Envelope and structure need to be known for maintenance planning.">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCWALL</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <property dataType="IFCBOOLEAN"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName></property>
+        <property dataType="IFCBOOLEAN"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>LoadBearing</simpleValue></baseName></property>
+        <material />
+      </requirements>
+    </specification>
+    <specification name="Doors have a fire rating and sit on a storey" ifcVersion="IFC4" identifier="EX-02" description="Fire doors are inspected on a schedule; the inspector needs the rating and the floor.">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <property dataType="IFCLABEL"><propertySet><simpleValue>Pset_DoorCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName></property>
+        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
+      </requirements>
+    </specification>
+    <specification name="Spaces have a net floor area of at least 1 m²" ifcVersion="IFC4" identifier="EX-03" description="Cleaning and lease contracts are priced per square metre.">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCSPACE</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <property dataType="IFCAREAMEASURE">
+          <propertySet><simpleValue>Qto_SpaceBaseQuantities</simpleValue></propertySet>
+          <baseName><simpleValue>NetFloorArea</simpleValue></baseName>
+          <value><xs:restriction base="xs:double"><xs:minInclusive value="1"/></xs:restriction></value>
+        </property>
+        <attribute><name><simpleValue>LongName</simpleValue></name></attribute>
+      </requirements>
+    </specification>
+  </specifications>
+</ids>

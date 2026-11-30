@@ -52,6 +52,7 @@ IFC files are processed in the browser and never uploaded. Libraries (d3, force-
 | **3D** | Synchronised IFC viewer (web-ifc + three.js): selecting a node highlights its products, picking a product selects its node; materials, types, systems and zones highlight their products. Batched rendering (a 5,580-product tower draws in 3 calls), smooth damped orbit with zoom to cursor, double-click to orbit around a point, view buttons (home, top, front, sides), X-ray, storey filter, section slider, hover names, keyboard shortcuts (F fit, H home, Esc clear). |
 | **Lenses** | Knowledge graph · Spatial hierarchy · Breakdown tree · Types & classification · Materials · Information structure · Schema meta-graph · Space adjacency (with space syntax) · Physical topology · MEP systems & flow · Robot navigation · Construction process. |
 | **Validation** | Up to 26 IFC information-quality checks (the set depends on what the model contains), split into IFC data problems, missing optional information and converter limitations; RDF round-trip of every format; SHACL Core engine in the browser (passes all 98 tests of the W3C SHACL Core test suite, results cross-checked with pySHACL); load your own SHACL shapes (.ttl); downloadable report. |
+| **Information exchange (IDS)** | Load the exchange a project contracted, as a buildingSMART IDS 1.0 file, and check the model against it in the browser: entity, attribute, property, classification, material and part-of requirements, value restrictions, conversion to SI units and the IDS comparison tolerance (passes all 334 official buildingSMART IDS test cases). The graph is then sorted into what the exchange asks for and the file has, what it asks for and the file lacks, and what the file contains outside the exchange. The exchange graph (the objects in the exchange with only the properties it requires) exports as RDF or a property graph, with the IDS file and its SHA-256 in the provenance. Report as CSV or JSON. |
 | **Export** | RDF: Turtle, JSON-LD, TriG, N-Quads, N-Triples, RDF/XML (named graphs for extracted, derived, provenance and metadata). Property graph: GraphML, GEXF, nodes / edges CSV, JSON, Neo4j Cypher. Export package (.zip) with metadata, validation, mapping, warnings and statistics. Vocabulary and SHACL shapes. ML dataset for PyTorch Geometric / DGL / NetworkX. SVG / PNG figures. |
 
 ### Shareable views
@@ -76,17 +77,19 @@ Samples: `ifc` (Riverside Community Hub), `tower`, `office`, `large`. Lenses: `k
 | [`sample-building.ifc`](samples/sample-building.ifc) | IFC4 | Geometry-free semantic model with types, materials, Uniclass references, ports and systems, plus deliberate data-quality issues for the health audit. |
 | [`LargeBuilding.ifc`](samples/LargeBuilding.ifc) | IFC2x3 | Revit 2021 export with presentation layers and IfcRelConnectsPathElements. [BIM Whale samples](https://github.com/andrewisen/bim-whale-ifc-samples) by André Wisén, MIT ([licence](samples/LICENSE-LargeBuilding.txt)). |
 | [`BEMDemoOffice-SB.ifc`](samples/BEMDemoOffice-SB.ifc) | IFC4 | Two-storey office with second-level space boundaries. MIT. |
+| [`sample-building-handover.ids`](samples/sample-building-handover.ids) | IDS 1.0 | Example exchange for `sample-building.ifc` (walls, doors, spaces); written for this app, not a published standard. Two doors deliberately lack a fire rating. |
 
 ## Verification
 
-The converter is tested outside this repository (the test suites are not part of the published site). Last run, 28 November 2026:
+The converter is tested outside this repository (the test suites are not part of the published site). Last run 30 November 2026, except the Python suite (28 November 2026):
 
 | Suite | Checks | What it verifies |
 | --- | ---: | --- |
-| Node (Oxigraph, web-ifc) | 258 | extraction against the independent web-ifc parser on 5 models, enrichment rules, every RDF and property-graph export re-parsed, full ifcOWL conversion, SHACL, SPARQL, plain-language answers against counts computed from the model, version comparison |
+| Node (Oxigraph, web-ifc) | 272 | extraction against the independent web-ifc parser on 5 models, enrichment rules, every RDF and property-graph export re-parsed, full ifcOWL conversion, SHACL, SPARQL, plain-language answers against counts computed from the model, version comparison, IDS results against counts computed from the model and the exchange-graph export |
 | Python (rdflib, pySHACL, NetworkX) | 159 | exports parse in rdflib, pySHACL gives the same per-shape results as the browser (also on a deliberately damaged graph), ifcOWL output uses only classes and properties of the official ifcOWL files with valid domains and ranges, GraphML / GEXF load in NetworkX, ML datasets |
-| Browser (Chrome) | 34 | every workspace, SPARQL and questions, validation, custom SHACL shapes, export package, 3D picking, views, X-ray, storey filter and section, graph ⇄ 3D selection |
+| Browser (Chrome) | 45 | every workspace, SPARQL and questions, validation, custom SHACL shapes, IDS check and exchange-graph export, export package, 3D picking, views, X-ray, storey filter and section, graph ⇄ 3D selection |
 | W3C SHACL Core test suite | 98 / 98 | the in-browser SHACL engine |
+| buildingSMART IDS test cases | 334 / 334 | the in-browser IDS checker on the official IDS 1.0 implementer test cases (the 27 deliberately invalid IDS files are never reported as passing; 17 of them are reported as invalid) |
 
 ## Limitations
 
@@ -95,6 +98,7 @@ The converter is tested outside this repository (the test suites are not part of
 * **Plain-language questions**: the local translator combines element class, location, material, system, property conditions (with unit conversion), missing data, counts / sums / averages, ranking and grouping, and declines anything it cannot fully interpret. Lists and counts with conditions are review results: every candidate is a match, a non-match, or not evaluated when its data is missing or cannot be compared, so missing data is never counted as a failure. Other questions can go to the optional AI translator with your own API key: Claude (Anthropic), OpenAI, Google Gemini or any OpenAI-compatible endpoint (OpenRouter, Azure OpenAI, Mistral, Groq, DeepSeek, Ollama, LM Studio …), with any model name the endpoint accepts. Only the question and a schema summary are sent, never the IFC file. Check the SPARQL it writes.
 * **Cypher** exports are checked structurally but were not executed against Neo4j in the test environment. There is no in-browser Cypher engine; use SPARQL in the app.
 * **Geometry**: adjacency uses space-boundary surfaces; contact inference needs the 3D viewer's triangulation. Models without boundary geometry get unverified adjacency candidates only.
+* **IDS**: an IDS states requirements; it does not close a model view, so "outside the exchange" means "not asked for by any specification", not "not allowed". Conformance to a model view definition (MVD) is not checked. A simple value checked against a bounded property must equal one of its stated values (lower bound, upper bound or set point), as in the official test cases. A specification without an entity facet is applied to object, type and material instances.
 * **Not implemented**: multi-model federation in one workspace, Web Worker parsing (the parser yields to the UI instead).
 * Large models: the full-fidelity RDF of a 3.5 MB IFC file is about 660k quads; use a lower profile or the visible-subgraph scope for very large models.
 
@@ -120,6 +124,7 @@ assets/js/studio/
   sparql.js / nlq.js       Oxigraph SPARQL, templates, plain-language questions (+ optional AI translator: Claude, OpenAI, Gemini, any OpenAI-compatible API)
   exporters.js             property-graph exports (GraphML, GEXF, CSV, JSON, Cypher), view exports
   compare.js / mlexport.js version comparison, ML datasets
+  exchange.js              contracted exchange: IDS 1.0 checker and exchange scope (ids-schema.js: generated IFC schema tables)
   analytics.js / health.js network metrics, information-quality checks
   views.js / renderer.js   lenses and graph rendering
   viewer3d.js              web-ifc + three.js viewer

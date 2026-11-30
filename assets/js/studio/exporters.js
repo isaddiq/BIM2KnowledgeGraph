@@ -285,6 +285,7 @@
           if (ps.inherited) continue;
           for (const p of ps.props) {
             if (p.value == null || p.value === "" || typeof p.value === "object") continue;
+            if (opts.propFilter && !opts.propFilter(n, ps, p)) continue; // exchange graph: only the required properties
             const k = ps.name + "." + p.name;
             props[k] = p.value;
             if (p.unit) props[k + "__unit"] = p.unit;
@@ -310,7 +311,9 @@
       if (a.reasons?.length) props.reasons = a.reasons.join("; ");
       edges.push({ id: `${mk}:e${edges.length}`, source: gid(e.s), target: gid(e.t), type: relType(e.pred), props });
     }
-    return { nodes, edges, profile: sel.profile, base, meta: { file: model.meta.fileName, sha256: model.meta.sourceHash, schema: model.meta.schema, converter: KG.Vocab.VERSION, mapping: KG.Vocab.MAPPING_VERSION } };
+    const meta = { file: model.meta.fileName, sha256: model.meta.sourceHash, schema: model.meta.schema, converter: KG.Vocab.VERSION, mapping: KG.Vocab.MAPPING_VERSION };
+    if (opts.exchange) meta.exchange = opts.exchange;
+    return { nodes, edges, profile: sel.profile, base, meta };
   }
   const relType = (pred) => pred.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase();
   const XML_BAD = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;

@@ -146,13 +146,27 @@
     q(activity, B("parameters"), lit(JSON.stringify({ profile: P.id, ontologies: [...ont].sort(), includeDerived: opts.includeDerived !== false, includeCandidates: opts.includeCandidates !== false, enrichment: m.meta.enrichment?.settings || null, robot: P.id === "robot" ? { ...KG.Profiles.DEFAULT_ROBOT, ...(opts.robot || {}) } : undefined })), mg);
     q(agent, A, I("prov:SoftwareAgent"), mg);
     q(agent, LABEL, lit(`BIM2KnowledgeGraph ${V.VERSION}`), mg);
+    if (opts.exchange) {
+      // graph restricted to a contracted information exchange (IDS): record which one
+      const ex = iri(base + "exchange");
+      q(activity, I("prov:used"), ex, mg);
+      q(ex, A, I("prov:Entity"), mg);
+      q(ex, I("dcterms:title"), lit(opts.exchange.title || opts.exchange.file || "IDS"), mg);
+      q(ex, I("dcterms:source"), opts.exchange.file ? lit(opts.exchange.file) : null, mg);
+      q(ex, B("sha256"), opts.exchange.sha256 ? lit(opts.exchange.sha256) : null, mg);
+      q(ex, I("dcterms:description"), lit(opts.exchange.note || "Information Delivery Specification (buildingSMART IDS) the graph was restricted to."), mg);
+    }
 
     // ── Nodes ──
     const ag = g("asserted");
     const pg = g("provenance");
+    // optional property filter (exchange graph): keep(n, ps, p); a shared property-set node keeps the union (n = null)
+    const keep = typeof opts.propFilter === "function" ? opts.propFilter : null;
     const emitPropsOf = (n, s) => {
       const sets = m.propertySets(n).filter((ps) => !ps.inherited);
-      for (const ps of sets) {
+      for (const ps0 of sets) {
+        const ps = keep ? { ...ps0, props: ps0.props.filter((p) => keep(n, ps0, p)) } : ps0;
+        if (keep && !ps.props.length) continue;
         if (P.psetNodes) {
           const pnode = iri(base + "pset/" + ps.id);
           q(s, B("hasPropertySet"), pnode, ag);
@@ -161,7 +175,7 @@
             q(pnode, A, B("PropertySet"), ag);
             q(pnode, LABEL, lit(ps.name), ag);
             q(pnode, B("stepId"), lit(String(ps.id), XSD + "integer"), ag);
-            for (const p of ps.props) {
+            for (const p of keep ? ps0.props.filter((x) => keep(null, ps0, x)) : ps.props) {
               const pn = iri(base + "property/" + ps.id + "-" + (p.stepId ?? camel(p.name)) + (p.name.includes(".") ? "-" + camel(p.name) : ""));
               q(pnode, B("hasProperty"), pn, ag);
               q(pn, A, B("Property"), ag);
